@@ -20,7 +20,7 @@ Sign in with a ReQue account (owner or manager) → pick the branch → see that
 | 8 | Two relays on one branch | **Newest wins**: the old one is disconnected and told why |
 | 9 | Run mode | **Tray app, starts at Windows login**; closing the window keeps printing |
 | 10 | Pairing code | **Sign-in only**: remove pairing codes once the Rust app ships |
-| 11 | Node relay | **Retire after Rust parity**; its tests are the port checklist |
+| 11 | Node relay | **Removed 2026-12-09** (was never in production); history keeps it (commit 3d57833) |
 | 12 | Code location | `reque-relay/app` (Cargo project) |
 | 13 | Updates | **Self-update from GitHub Releases** (no load on reque.cloud) |
 | 14 | Code signing | **Not needed** (we install it ourselves) |
@@ -81,7 +81,7 @@ Crates (all mature): `slint` (UI), `tokio`, `rust_socketio` (async, Engine.IO v4
 ## Phase 2: parity, then retire Node
 
 - Parity checklist: network, USB/driver and Bluetooth printing; status; scans from the web; MAC healing; reconnect after network loss/sleep; Rust tests for everything `src/*.test.ts` covers.
-- Then: delete `reque-relay/src`, `scripts/build.mjs` and the Node `package.json`; remove `createPairingCode`/`redeemPairingCode` and the `RELAY_SECRET` socket path; change the web Kitchen printers offline callout to "Open ReQue Print on the computer next to your printers and sign in".
+- Node relay already deleted (2026-12-09). Still to do on the server: remove `createPairingCode`/`redeemPairingCode` and the `RELAY_SECRET` socket path; change the web Kitchen printers offline callout to "Open ReQue Print on the computer next to your printers and sign in".
 - Manual test steps go into `requeue-mvp/docs/redesign/redesign-debts.md`.
 
 ## Phase 3: Android app as a relay (`RawBt-and-ESCPOS-coffee`)
