@@ -76,7 +76,7 @@ export global AppState {
     callback open-slint();
 }
 
-// Tokens from the instrument-ui skill (tokens.json). Light/dark follows Windows.
+// Tokens from the instrument-ui skill (tokens.json). Starts light; the key on Home switches to dark.
 global Theme {
     out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
     out property <color> paper: dark ? #0F0F0F : #F6F6F5;
@@ -184,6 +184,7 @@ component Btn inherits Rectangle {
         clicked => { fs.focus(); root.clicked(); }
     }
     fs := FocusScope {
+        focus-on-click: false; // else the first click only takes focus and the button needs a second click
         enabled: root.enabled;
         focus-gained(reason) => { if (reason == FocusReason.tab-navigation) { root.kb-focus = true; } if (reason == FocusReason.pointer-click) { root.kb-focus = false; } }
         key-pressed(e) => {
@@ -361,6 +362,7 @@ component SegOption inherits Rectangle {
     }
     TouchArea { mouse-cursor: pointer; clicked => { fs.focus(); root.clicked(); } }
     fs := FocusScope {
+        focus-on-click: false; // else the first click only takes focus and the button needs a second click
         focus-gained(reason) => { if (reason == FocusReason.tab-navigation) { root.kb-focus = true; } if (reason == FocusReason.pointer-click) { root.kb-focus = false; } }
         key-pressed(e) => {
             if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; }
@@ -431,6 +433,7 @@ component Switch inherits Rectangle {
     }
     TouchArea { mouse-cursor: pointer; clicked => { fs.focus(); root.flip(); } }
     fs := FocusScope {
+        focus-on-click: false; // else the first click only takes focus and the button needs a second click
         focus-gained(reason) => { if (reason == FocusReason.tab-navigation) { root.kb-focus = true; } if (reason == FocusReason.pointer-click) { root.kb-focus = false; } }
         key-pressed(e) => {
             if (e.text == " " || e.text == Key.Return) { root.flip(); return accept; }
@@ -474,6 +477,7 @@ component OptionRow inherits Rectangle {
     }
     ta := TouchArea { mouse-cursor: pointer; clicked => { fs.focus(); root.clicked(); } }
     fs := FocusScope {
+        focus-on-click: false; // else the first click only takes focus and the button needs a second click
         focus-gained(reason) => { if (reason == FocusReason.tab-navigation) { root.kb-focus = true; } if (reason == FocusReason.pointer-click) { root.kb-focus = false; } }
         key-pressed(e) => {
             if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; }
@@ -595,6 +599,72 @@ component PrinterObject inherits Rectangle {
             background: root.tone == 1 ? #2FA84F : root.tone == 2 ? #E3A008 : root.tone == 3 ? #D93025 : #9A9A9A;
         }
     }
+}
+
+// Light / dark switch: a round key showing the mode it switches to (moon in light, sun in dark). The app starts light.
+component ThemeToggle inherits Rectangle {
+    property <bool> kb-focus;
+    property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+    function flip() { Palette.color-scheme = self.dark ? ColorScheme.light : ColorScheme.dark; }
+    width: 36px;
+    height: 36px;
+    accessible-role: switch;
+    accessible-label: "Dark mode";
+    accessible-checkable: true;
+    accessible-checked: root.dark;
+    accessible-action-default => { root.flip(); }
+    forward-focus: fs;
+    face := Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        border-radius: self.height / 2;
+        background: ta.has-hover ? Theme.tile-active : Theme.tile;
+        animate background { duration: Theme.d-fade; }
+        // moon: a disc with a paper-coloured disc biting into it
+        if !root.dark: Rectangle {
+            width: 16px;
+            height: 16px;
+            border-radius: 8px;
+            background: Theme.ink;
+            clip: true;
+            Rectangle { x: 6px; y: -4px; width: 16px; height: 16px; border-radius: 8px; background: face.background; }
+        }
+        // sun: a small disc in a thin ring
+        if root.dark: Rectangle {
+            width: 18px;
+            height: 18px;
+            border-radius: 9px;
+            border-width: 1.5px;
+            border-color: Theme.ink;
+            Rectangle { width: 8px; height: 8px; border-radius: 4px; background: Theme.ink; }
+        }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { fs.focus(); root.flip(); } }
+    fs := FocusScope {
+        focus-on-click: false;
+        focus-gained(reason) => { if (reason == FocusReason.tab-navigation) { root.kb-focus = true; } if (reason == FocusReason.pointer-click) { root.kb-focus = false; } }
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) { root.flip(); return accept; }
+            return reject;
+        }
+    }
+    FocusRing { show: fs.has-focus && root.kb-focus; radius: 18px; width: root.width + 6px; height: root.height + 6px; }
+    states [
+        down when ta.pressed: {
+            face.x: 1px;
+            face.y: 2px;
+            face.width: root.width - 2px;
+            face.height: root.height - 2px;
+            in {
+                animate face.x, face.y, face.width, face.height { duration: Theme.d-down; easing: cubic-bezier(0.3, 0, 0.2, 1); }
+            }
+            out {
+                animate face.x, face.y, face.width, face.height { duration: Theme.d-press; easing: cubic-bezier(0.2, 0.9, 0.3, 1); }
+            }
+        }
+    ]
 }
 
 component Header inherits HorizontalLayout {
@@ -786,7 +856,11 @@ component HomeScreen inherits VerticalLayout {
     spacing: 8px;
     HorizontalLayout {
         height: 44px;
-        spacing: 8px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            ThemeToggle { }
+        }
         VerticalLayout {
             alignment: center;
             spacing: 2px;
@@ -1051,6 +1125,7 @@ export component MainWindow inherits Window {
     background: Theme.paper;
     default-font-family: Theme.sans;
     default-font-size: 14px;
+    init => { Palette.color-scheme = ColorScheme.light; } // always start light; the key on Home switches to dark
 
     if AppState.screen == 0: Arrive { SignInScreen { } }
     if AppState.screen == 1: Arrive { BranchScreen { } }

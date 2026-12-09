@@ -110,10 +110,23 @@ async fn push_home(app: &Arc<App>) {
     });
 }
 
+/// Shows a one-line note on Home. It clears itself (8 s, errors 30 s) unless a newer note replaced it.
 fn note(app: &App, text: String, tone: Tone) {
+    let shown = text.clone();
     app.set(move |g| {
         g.set_note(ss(text));
         g.set_note_tone(tone as i32);
+    });
+    let keep = Duration::from_secs(if tone == Tone::Bad { 30 } else { 8 });
+    let ui = app.ui.clone();
+    app.rt.spawn(async move {
+        tokio::time::sleep(keep).await;
+        let _ = ui.upgrade_in_event_loop(move |ui| {
+            let g = ui.global::<AppState>();
+            if g.get_note() == shown.as_str() {
+                g.set_note(ss(""));
+            }
+        });
     });
 }
 

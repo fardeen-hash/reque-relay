@@ -1,5 +1,5 @@
 fn main() {
-    // fluent: follows Windows light/dark; the screens pick their colours from it (Theme in ui/app.slint).
+    // fluent: has a light and a dark palette; the app starts light and the key on Home switches (ui/app.slint).
     let config = slint_build::CompilerConfiguration::new().with_style("fluent".into());
     slint_build::compile_with_config("ui/app.slint", config).expect("slint compile");
 
