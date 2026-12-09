@@ -1,0 +1,25 @@
+{
+  "name": "reque-relay",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "ReQue Print: the relay that runs next to a restaurant's printers and prints kitchen tickets from ReQue.",
+  "scripts": {
+    "relay": "tsx src/index.ts",
+    "build": "node scripts/build.mjs",
+    "check": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "dotenv": "^17.2.2",
+    "socket.io-client": "^4.8.3"
+  },
+  "devDependencies": {
+    "@types/node": "^24.7.0",
+    "esbuild": "^0.25.0",
+    "postject": "1.0.0-alpha.6",
+    "tsx": "^4.19.1",
+    "typescript": "5.9.3",
+    "vitest": "^2.1.4"
+  }
+}
