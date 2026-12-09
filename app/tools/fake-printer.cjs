@@ -1,9 +1,10 @@
 // Fake ESC/POS network printers for local testing: each one listens on a TCP port like a real printer on 9100,
 // answers the status query ReQue Print sends (DLE EOT 1/2/4), and prints every ticket it receives as plain text.
-// Usage: node tools/fake-printer.cjs [port[:name[:state]] ...]     default: 9100:Kitchen
+// Usage: node tools/fake-printer.cjs [port[:name[:state]][@host] ...]     default: 9100:Kitchen
 //   state: ready (default), paper-low, paper-out, cover-open, error, silent (never answers -> "Unknown")
 // Example: node tools/fake-printer.cjs 9100:Kitchen 9101:Bar:paper-low
-// Listens on 127.0.0.1 only, so nothing on your network can reach it. See docs/fake-printers.md.
+// Listens on 127.0.0.1 unless you add @host (e.g. 9100:Kitchen@192.168.1.200 after adding that address to your adapter, so
+// "Find it for me" can see it). Only bind a LAN address while testing. See docs/fake-printers.md.
 const net = require("net");
 
 const OK = 0x12; // a status byte with nothing wrong (bits 1 and 4 set)
@@ -42,7 +43,7 @@ function ticketText(buf) {
   return out.replace(/\n{3,}/g, "\n\n").trimEnd();
 }
 
-function start(port, name, state) {
+function start(port, name, state, host) {
   const reply = STATES[state];
   const srv = net.createServer((sock) => {
     const chunks = [];
@@ -63,17 +64,18 @@ function start(port, name, state) {
     });
   });
   srv.on("error", (e) => {
-    console.error(`[${name}] can't listen on 127.0.0.1:${port}: ${e.code === "EADDRINUSE" ? "port already in use" : e.message}`);
+    console.error(`[${name}] can't listen on ${host}:${port}: ${e.code === "EADDRINUSE" ? "port already in use" : e.message}`);
     process.exitCode = 1;
   });
-  srv.listen(port, "127.0.0.1", () => console.log(`[${name}] fake printer on 127.0.0.1:${port} (${state})`));
+  srv.listen(port, host, () => console.log(`[${name}] fake printer on ${host}:${port} (${state})`));
 }
 
 const specs = process.argv.slice(2);
 for (const spec of specs.length ? specs : ["9100:Kitchen"]) {
-  const [p, name = `Printer ${p}`, state = "ready"] = spec.split(":");
+  const [main, host = "127.0.0.1"] = spec.split("@");
+  const [p, name = `Printer ${p}`, state = "ready"] = main.split(":");
   const port = Number(p);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`bad port in "${spec}"`);
   if (!(state in STATES)) throw new Error(`unknown state "${state}" in "${spec}"; use ${Object.keys(STATES).join(", ")}`);
-  start(port, name, state);
+  start(port, name, state, host);
 }

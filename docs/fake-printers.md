@@ -2,7 +2,7 @@
 
 `app/tools/fake-printer.cjs` pretends to be one or more ESC/POS network printers on this computer, so you can test ReQue Print end to end without real hardware. Each fake printer:
 
-- listens on `127.0.0.1:<port>`, like a real network printer on port 9100;
+- listens on `127.0.0.1:<port>`, or on a LAN address you choose with `@host` (see below), like a real network printer on port 9100;
 - answers the status check ReQue Print sends, so the station shows **Ready** (or a problem state you pick);
 - prints every ticket it receives as plain text in its terminal.
 
@@ -55,3 +55,19 @@ To test real kitchen tickets, place an order in the web app for items that go to
 - **Find printers** will not list the fake printers: they listen on `127.0.0.1` only (so nothing on your network can reach them), and the search looks at other devices on the network. Type the address instead.
 - The text view drops formatting (bold, sizes, alignment), images, QR codes and cuts. It shows what was printed, not how it looks on paper.
 - USB/Windows and Bluetooth printers are not faked. Test those with real hardware.
+
+## Make them show up in "Find it for me" (addresses like 192.168.1.200)
+
+The scan looks at the PC's own network (`192.168.1.1` to `.254`), so a fake printer must answer on a LAN address. Add two extra addresses to your adapter once, in an **administrator** PowerShell (use your adapter's name from `Get-NetIPAddress`; here `Wi-Fi 2`), then bind one fake printer to each:
+
+    New-NetIPAddress -InterfaceAlias "Wi-Fi 2" -IPAddress 192.168.1.200 -PrefixLength 24
+    New-NetIPAddress -InterfaceAlias "Wi-Fi 2" -IPAddress 192.168.1.201 -PrefixLength 24
+
+    node tools/fake-printer.cjs 9100:Kitchen@192.168.1.200 9100:Bar:paper-low@192.168.1.201
+
+Remove the addresses when you are done:
+
+    Remove-NetIPAddress -InterfaceAlias "Wi-Fi 2" -IPAddress 192.168.1.200 -Confirm:$false
+    Remove-NetIPAddress -InterfaceAlias "Wi-Fi 2" -IPAddress 192.168.1.201 -Confirm:$false
+
+Pick addresses your router will not hand to a real device (outside its DHCP range, or reserved). They show no MAC address in the scan because they belong to this PC.
