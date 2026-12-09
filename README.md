@@ -4,7 +4,7 @@ Prints ReQue kitchen tickets on the printers next to a shop computer.
 
 The program lives in `app/`:
 
-- **`app/`: the Rust + Slint Windows app.** Tray app with sign-in, branch and printer set-up, test print, status, self-update. See `docs/desktop-app-plan.md`.
+- **`app/`: the Rust + Slint Windows app.** Tray app with sign-in, branch and printer set-up, test print, status, self-update. How it works: `docs/architecture.md`. Plan and status: `docs/desktop-app-plan.md`. Server side: `requeue-mvp/docs/print-relay.md`.
 
 This is a **public** repository and the app updates itself from its GitHub Releases: never put secrets, `.env` files, keys or client server addresses in it.
 
@@ -22,6 +22,8 @@ Needs Rust (stable, MSVC) and the Windows SDK (Visual Studio Build Tools).
     cargo build --release          # small exe: target\release\reque-print.exe
     cargo test
     cargo clippy --all-targets -- -D warnings
+
+No printer at hand? `node tools/fake-printer.cjs 9100:Kitchen 9101:Bar` (in `app`) starts two fake network printers that print tickets in the terminal; see `docs/fake-printers.md`. To look at the screens without a server, a debug build shows sample data with `$env:REQUE_PRINT_DEMO = "home"` (or `editor`, `settings`, `branch`, `signin`, `unlock`) and `$env:REQUE_PRINT_DEMO_THEME = "light"` or `"dark"`.
 
 Where things are: `app/src/core` (sign-in, server calls, saved token, socket relay), `app/src/engine` (printing, status, scanner), `app/src/vm.rs` (what the screens say), `app/src/updater.rs`, `app/src/platform.rs`, `app/src/main.rs` (window + tray wiring), `app/ui/app.slint` (the screens).
 
