@@ -1,0 +1,2 @@
+# Signed test data: keep the exact bytes (no CRLF conversion on Windows checkouts), or the signature check fails.
+app/tests/fixtures/** binary
