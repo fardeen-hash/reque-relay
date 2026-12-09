@@ -1,0 +1,507 @@
+// ReQue Print screens: Sign in, Branch, Home, Printer editor, Settings. Logic lives in Rust (src/main.rs); this file only
+// draws and reports clicks. Text is 14px or more; colours keep 4.5:1 contrast on their background.
+import { LineEdit, ComboBox, ScrollView } from "std-widgets.slint";
+
+export struct StationRow { id: string, name: string, address: string, chip: string, tone: int }
+export struct FoundRow { text: string }
+
+global Theme {
+    out property <color> bg: #F4F5F7;
+    out property <color> surface: #FFFFFF;
+    out property <color> border: #D3D8DF;
+    out property <color> text: #1A2330;
+    out property <color> muted: #485568;
+    out property <color> accent: #005FB8;
+    public pure function chip-bg(tone: int) -> color {
+        tone == 1 ? #DFF3E6 : tone == 2 ? #FFEFCC : tone == 3 ? #FCE1E1 : #E8EBEF
+    }
+    public pure function chip-fg(tone: int) -> color {
+        tone == 1 ? #145A2B : tone == 2 ? #6B4200 : tone == 3 ? #8F1B1B : #3A4656
+    }
+}
+
+export global AppState {
+    in-out property <int> screen: 0; // 0 sign in, 1 branch, 2 home, 3 printer editor, 4 settings
+    // sign in
+    in-out property <string> address;
+    in-out property <string> identifier;
+    in-out property <string> password;
+    in property <string> error;
+    in property <bool> busy;
+    // branch
+    in property <[string]> branches;
+    in-out property <int> branch-index;
+    in-out property <string> device-name;
+    // home
+    in property <string> relay-text;
+    in property <int> relay-tone;
+    in property <bool> relay-restart;
+    in property <string> last-ticket;
+    in property <string> branch-title;
+    in property <[StationRow]> stations;
+    in property <string> note;
+    in property <int> note-tone;
+    // unlock dialog
+    in-out property <bool> unlock-open;
+    in-out property <string> unlock-password;
+    in property <string> unlock-error;
+    in property <bool> unlock-busy;
+    in property <string> unlock-reason;
+    // printer editor
+    in property <string> editor-title;
+    in-out property <int> kind: 0; // 0 network, 1 usb/driver, 2 bluetooth
+    in-out property <string> ip;
+    in-out property <string> port: "9100";
+    in property <[FoundRow]> found;
+    in property <bool> scanning;
+    in property <string> scan-note;
+    in property <[string]> usb-printers;
+    in-out property <int> usb-index: -1;
+    in-out property <string> com-port;
+    in-out property <int> paper: 0; // 0 = 80 mm, 1 = 58 mm
+    in property <string> editor-error;
+    in property <bool> editor-busy;
+    // settings
+    in property <string> settings-address;
+    in-out property <bool> autostart;
+    in property <string> version;
+    in property <string> update-text;
+    in property <bool> update-busy;
+
+    callback sign-in(string, string, string);
+    callback continue-branch(int, string);
+    callback open-settings();
+    callback show-stations();
+    callback set-up-again();
+    callback test-print(string);
+    callback edit-station(string);
+    callback back();
+    callback unlock-submit(string, string);
+    callback unlock-cancel();
+    callback find-printers();
+    callback pick-found(int);
+    callback save-station(int, string, string, int, string, int);
+    callback toggle-autostart(bool);
+    callback check-updates();
+    callback sign-out();
+    callback open-slint();
+}
+
+// Own button (not the std one) so every button uses the same accent whatever Windows accent colour is set.
+component AppButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary: false;
+    in property <bool> enabled: true;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    forward-focus: fs;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    height: 40px;
+    min-width: max(72px, lbl.preferred-width + 28px);
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: root.primary ? Theme.accent : Theme.border;
+    background: !root.enabled ? (root.primary ? #9DB7D4 : #ECEEF1)
+        : root.primary ? (ta.pressed ? #004A8F : ta.has-hover ? #0A55A3 : Theme.accent)
+        : (ta.pressed ? #DDE1E7 : ta.has-hover ? #EEF0F3 : Theme.surface);
+    ta := TouchArea {
+        enabled: root.enabled;
+        clicked => { fs.focus(); root.clicked(); }
+    }
+    fs := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; }
+            return reject;
+        }
+    }
+    lbl := Text {
+        text: root.text;
+        font-size: 15px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        color: !root.enabled ? #6B7686 : root.primary ? #FFFFFF : Theme.text;
+    }
+    Rectangle {
+        border-radius: 6px;
+        border-width: fs.has-focus ? 2px : 0px;
+        border-color: Theme.text;
+    }
+}
+
+component Title inherits Text {
+    font-size: 22px;
+    font-weight: 700;
+    color: Theme.text;
+}
+
+component Body inherits Text {
+    font-size: 14px;
+    color: Theme.text;
+    wrap: word-wrap;
+}
+
+component Muted inherits Text {
+    font-size: 14px;
+    color: Theme.muted;
+    wrap: word-wrap;
+}
+
+component Card inherits Rectangle {
+    background: Theme.surface;
+    border-color: Theme.border;
+    border-width: 1px;
+    border-radius: 10px;
+}
+
+component Chip inherits Rectangle {
+    in property <string> text;
+    in property <int> tone;
+    background: Theme.chip-bg(tone);
+    border-radius: 12px;
+    min-width: 24px;
+    height: 24px;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        Text { text: root.text; font-size: 14px; font-weight: 600; color: Theme.chip-fg(root.tone); vertical-alignment: center; }
+    }
+}
+
+component Field inherits VerticalLayout {
+    in property <string> label;
+    in property <string> placeholder;
+    in property <InputType> input-type: InputType.text;
+    in property <bool> enabled: true;
+    in-out property <string> text <=> edit.text;
+    callback accepted(string);
+    spacing: 4px;
+    Body { text: root.label; font-weight: 600; }
+    edit := LineEdit {
+        placeholder-text: root.placeholder;
+        input-type: root.input-type;
+        enabled: root.enabled;
+        font-size: 15px;
+        accessible-label: root.label;
+        accepted(t) => { root.accepted(t); }
+    }
+}
+
+component ErrorText inherits Text {
+    font-size: 14px;
+    color: #A31515;
+    wrap: word-wrap;
+}
+
+// Row of options (one selected). Each is a real Button, so Tab / Space work.
+component Choice inherits HorizontalLayout {
+    in property <[string]> options;
+    in property <int> current;
+    callback picked(int);
+    spacing: 8px;
+    alignment: start;
+    for o[i] in root.options: AppButton {
+        text: o;
+        primary: i == root.current;
+        accessible-description: i == root.current ? "selected" : "";
+        clicked => { root.picked(i); }
+    }
+}
+
+component Header inherits HorizontalLayout {
+    in property <string> title;
+    in property <bool> show-back: true;
+    spacing: 12px;
+    alignment: start;
+    if root.show-back: AppButton { text: "Back"; clicked => { AppState.back(); } }
+    Title { text: root.title; vertical-alignment: center; }
+}
+
+component SignInScreen inherits VerticalLayout {
+    padding: 28px;
+    spacing: 14px;
+    Title { text: "Sign in to ReQue Print"; }
+    Muted { text: "Use the owner or manager account for your restaurant. Your password is not saved."; }
+    address := Field { label: "ReQue address"; placeholder: "reque.cloud"; text <=> AppState.address; enabled: !AppState.busy; }
+    who := Field { label: "Email or phone"; text <=> AppState.identifier; enabled: !AppState.busy; }
+    pw := Field {
+        label: "Password";
+        input-type: InputType.password;
+        text <=> AppState.password;
+        enabled: !AppState.busy;
+        accepted => { AppState.sign-in(AppState.address, AppState.identifier, AppState.password); }
+    }
+    if AppState.error != "": ErrorText { text: AppState.error; }
+    AppButton {
+        text: AppState.busy ? "Signing in..." : "Sign in";
+        primary: true;
+        enabled: !AppState.busy;
+        clicked => { AppState.sign-in(AppState.address, AppState.identifier, AppState.password); }
+    }
+    Rectangle { }
+}
+
+component BranchScreen inherits VerticalLayout {
+    padding: 28px;
+    spacing: 14px;
+    Title { text: "Which branch prints here?"; }
+    Muted { text: "Kitchen tickets for this branch will print on the printers next to this computer."; }
+    Body { text: "Branch"; font-weight: 600; }
+    ComboBox {
+        model: AppState.branches;
+        current-index <=> AppState.branch-index;
+        enabled: !AppState.busy;
+        accessible-label: "Branch";
+    }
+    Field { label: "Name of this computer"; placeholder: "Counter PC"; text <=> AppState.device-name; enabled: !AppState.busy; }
+    if AppState.error != "": ErrorText { text: AppState.error; }
+    AppButton {
+        text: AppState.busy ? "Setting up..." : "Continue";
+        primary: true;
+        enabled: !AppState.busy;
+        clicked => { AppState.continue-branch(AppState.branch-index, AppState.device-name); }
+    }
+    Rectangle { }
+}
+
+component StationCard inherits Card {
+    in property <StationRow> data;
+    height: 92px;
+    VerticalLayout {
+        padding: 14px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 8px;
+            Text { text: root.data.name; font-size: 16px; font-weight: 700; color: Theme.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 0; }
+            Chip { text: root.data.chip; tone: root.data.tone; y: 0px; }
+            Rectangle { }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Text { text: root.data.address; font-size: 14px; color: Theme.muted; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+            AppButton { text: "Printer"; clicked => { AppState.edit-station(root.data.id); } }
+            AppButton { text: "Test print"; clicked => { AppState.test-print(root.data.id); } }
+        }
+    }
+}
+
+component HomeScreen inherits VerticalLayout {
+    padding: 24px;
+    spacing: 12px;
+    HorizontalLayout {
+        spacing: 8px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            Title { text: "ReQue Print"; }
+            Muted { text: AppState.branch-title; }
+        }
+        AppButton { text: "Settings"; clicked => { AppState.open-settings(); } }
+    }
+    Card {
+        height: AppState.relay-restart ? 118px : 78px;
+        VerticalLayout {
+            padding: 14px;
+            spacing: 8px;
+            HorizontalLayout {
+                spacing: 10px;
+                Chip { text: AppState.relay-text; tone: AppState.relay-tone; }
+                Rectangle { }
+            }
+            Muted { text: AppState.last-ticket; }
+            if AppState.relay-restart: AppButton { text: "Set up this computer again"; primary: true; clicked => { AppState.set-up-again(); } }
+        }
+    }
+    if AppState.note != "": Text {
+        text: AppState.note;
+        font-size: 14px;
+        wrap: word-wrap;
+        color: AppState.note-tone == 3 ? #A31515 : Theme.chip-fg(AppState.note-tone);
+    }
+    Body { text: "Stations"; font-weight: 700; font-size: 16px; }
+    if AppState.stations.length == 0: Card {
+        height: 110px;
+        VerticalLayout {
+            padding: 14px;
+            spacing: 8px;
+            Muted { text: "Sign in again to see this branch's stations and change their printers."; }
+            AppButton { text: "Show stations"; clicked => { AppState.show-stations(); } }
+        }
+    }
+    if AppState.stations.length > 0: ScrollView {
+        VerticalLayout {
+            spacing: 10px;
+            for row in AppState.stations: StationCard { data: row; }
+        }
+    }
+    if AppState.stations.length == 0: Rectangle { }
+}
+
+component EditorScreen inherits VerticalLayout {
+    padding: 24px;
+    spacing: 12px;
+    Header { title: AppState.editor-title; }
+    ScrollView {
+        VerticalLayout {
+            spacing: 12px;
+            padding-right: 12px;
+            alignment: start;
+            Body { text: "How is the printer connected?"; font-weight: 600; }
+            Choice {
+                options: ["Network", "USB / Windows", "Bluetooth"];
+                current: AppState.kind;
+                picked(i) => { AppState.kind = i; }
+            }
+            if AppState.kind == 0: VerticalLayout {
+                spacing: 10px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    AppButton { text: AppState.scanning ? "Searching..." : "Find printers"; enabled: !AppState.scanning; clicked => { AppState.find-printers(); } }
+                    Muted { text: AppState.scan-note; vertical-alignment: center; horizontal-stretch: 1; }
+                }
+                for f[i] in AppState.found: AppButton { text: f.text; clicked => { AppState.pick-found(i); } }
+                HorizontalLayout {
+                    spacing: 10px;
+                    Field { label: "Printer IP address"; placeholder: "192.168.1.50"; text <=> AppState.ip; horizontal-stretch: 3; }
+                    Field { label: "Port"; text <=> AppState.port; horizontal-stretch: 1; }
+                }
+            }
+            if AppState.kind == 1: VerticalLayout {
+                spacing: 8px;
+                Body { text: "Printer installed in Windows"; font-weight: 600; }
+                if AppState.usb-printers.length == 0: Muted { text: "No printers found. Install the printer in Windows first."; }
+                if AppState.usb-printers.length > 0: ComboBox {
+                    model: AppState.usb-printers;
+                    current-index <=> AppState.usb-index;
+                    accessible-label: "Windows printer";
+                }
+            }
+            if AppState.kind == 2: Field { label: "Bluetooth COM port"; placeholder: "COM5"; text <=> AppState.com-port; }
+            Body { text: "Paper width"; font-weight: 600; }
+            Choice {
+                options: ["80 mm", "58 mm"];
+                current: AppState.paper;
+                picked(i) => { AppState.paper = i; }
+            }
+            if AppState.editor-error != "": ErrorText { text: AppState.editor-error; }
+            AppButton {
+                text: AppState.editor-busy ? "Saving..." : "Save printer";
+                primary: true;
+                enabled: !AppState.editor-busy;
+                clicked => { AppState.save-station(AppState.kind, AppState.ip, AppState.port, AppState.usb-index, AppState.com-port, AppState.paper); }
+            }
+        }
+    }
+}
+
+component SettingsScreen inherits VerticalLayout {
+    padding: 24px;
+    spacing: 14px;
+    Header { title: "Settings and About"; }
+    Card {
+        height: 74px;
+        VerticalLayout {
+            padding: 14px;
+            spacing: 2px;
+            Muted { text: "ReQue address"; }
+            Body { text: AppState.settings-address; font-weight: 600; }
+        }
+    }
+    Card {
+        height: 64px;
+        HorizontalLayout {
+            padding: 14px;
+            spacing: 10px;
+            Body { text: "Start ReQue Print when Windows starts"; vertical-alignment: center; horizontal-stretch: 1; }
+            AppButton {
+                text: AppState.autostart ? "On" : "Off";
+                primary: AppState.autostart;
+                accessible-label: "Start when Windows starts";
+                accessible-description: AppState.autostart ? "on" : "off";
+                clicked => {
+                    AppState.autostart = !AppState.autostart;
+                    AppState.toggle-autostart(AppState.autostart);
+                }
+            }
+        }
+    }
+    Card {
+        height: 118px;
+        VerticalLayout {
+            padding: 14px;
+            spacing: 8px;
+            Body { text: "Version " + AppState.version; font-weight: 600; }
+            Muted { text: AppState.update-text; }
+            HorizontalLayout {
+                AppButton { text: AppState.update-busy ? "Checking..." : "Check for updates"; enabled: !AppState.update-busy; clicked => { AppState.check-updates(); } }
+                Rectangle { }
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: 6px;
+        Muted { text: "Made with"; vertical-alignment: center; }
+        AppButton { text: "Slint (slint.dev)"; clicked => { AppState.open-slint(); } }
+        Rectangle { }
+    }
+    Rectangle { }
+    AppButton { text: "Sign out of this computer"; clicked => { AppState.sign-out(); } }
+}
+
+component UnlockDialog inherits Rectangle {
+    background: #1A233099;
+    TouchArea { }
+    Card {
+        width: min(parent.width - 48px, 400px);
+        height: 370px;
+        VerticalLayout {
+            padding: 20px;
+            spacing: 10px;
+            Text { text: "Sign in to continue"; font-size: 18px; font-weight: 700; color: Theme.text; }
+            Muted { text: AppState.unlock-reason; }
+            Field { label: "Email or phone"; text <=> AppState.identifier; enabled: !AppState.unlock-busy; }
+            pw := Field {
+                label: "Password";
+                input-type: InputType.password;
+                text <=> AppState.unlock-password;
+                enabled: !AppState.unlock-busy;
+                accepted => { AppState.unlock-submit(AppState.identifier, AppState.unlock-password); }
+            }
+            if AppState.unlock-error != "": ErrorText { text: AppState.unlock-error; }
+            HorizontalLayout {
+                spacing: 8px;
+                Rectangle { }
+                AppButton { text: "Cancel"; clicked => { AppState.unlock-cancel(); } }
+                AppButton {
+                    text: AppState.unlock-busy ? "Checking..." : "Continue";
+                    primary: true;
+                    enabled: !AppState.unlock-busy;
+                    clicked => { AppState.unlock-submit(AppState.identifier, AppState.unlock-password); }
+                }
+            }
+        }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "ReQue Print";
+    icon: @image-url("../assets/icon.png");
+    preferred-width: 520px;
+    preferred-height: 640px;
+    min-width: 480px;
+    min-height: 600px;
+    background: Theme.bg;
+    default-font-family: "Segoe UI";
+    default-font-size: 14px;
+
+    if AppState.screen == 0: SignInScreen { }
+    if AppState.screen == 1: BranchScreen { }
+    if AppState.screen == 2: HomeScreen { }
+    if AppState.screen == 3: EditorScreen { }
+    if AppState.screen == 4: SettingsScreen { }
+    if AppState.unlock-open: UnlockDialog { }
+}

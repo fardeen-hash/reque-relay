@@ -1,6 +1,6 @@
 # ReQue Print desktop app (Rust + Slint): plan
 
-Status: planned 2026-12-09. Replaces the console relay (`src/`, Node) with a small Windows tray app.
+Status: planned 2026-12-09, UI/tray/updater/packaging built 2026-12-09 (see Status at the end). Replaces the console relay (`src/`, Node) with a small Windows tray app.
 
 ## What it does
 
@@ -95,3 +95,24 @@ Server builds bill / reprint ESC/POS (new builder beside `buildEscposBuffer`), a
 ## Open questions (ask when we get there)
 
 None open. New ones get asked as they come up.
+
+## Status (2026-12-09)
+
+Built in `reque-relay/app` (all compile; `cargo test` and `cargo clippy -D warnings` green):
+- [x] Core, controller, relay, engine (B1/B2a).
+- [x] Slint UI: sign in, branch, home (relay status, last ticket, stations with state chips, Test print), printer editor (find, IP/port, Windows printer, Bluetooth COM, 80/58 mm), settings/about (address, start at login, check for updates, "Made with Slint", sign out). Password dialog for changes (`controller.unlock`).
+- [x] Tray (Open / Check for updates / Quit), close hides to tray, single instance (named mutex + show event), `--background`, start at login (HKCU Run via `auto-launch`, on after first set-up).
+- [x] Updater: own small implementation (`app/src/updater.rs`, `minisign-verify` + the app's `reqwest`) reading a cargo-packager-style `latest.json`; public key compiled in; daily silent check plus manual. Used instead of `cargo-packager-updater` to avoid a second HTTP/TLS stack in a small exe.
+- [x] Packaging config (`[package.metadata.packager]`, per-user NSIS) and GitHub workflows `ci.yml`, `release.yml`.
+- [x] Unit tests: view-model mapping, editor validation, feed parsing, version compare, signature verify (real signed fixture), args.
+
+Sizes (2026-12-09, local build): release exe 10.3 MB (software renderer, no webview); NSIS setup built by `cargo packager --release` 6.0 MB.
+
+Not verified (needs a person or real infrastructure):
+- [ ] Sign-in against a real server, choosing a branch, a real relay token.
+- [ ] Printing on a real printer; Test print; printer editor Save against the server.
+- [ ] Clicking through every screen by hand (keyboard/Tab order, window resize, layout at 100% and 150% scaling).
+- [ ] Silent update from the installer on a second machine, and the app restarting afterwards.
+- [ ] A real GitHub release run (secrets `UPDATER_PRIVATE_KEY`, `UPDATER_KEY_PASSWORD` must be added first).
+- [ ] Tray menu, second-launch focusing, start-at-login after a Windows restart.
+- Known gap: the NSIS default install folder is `%LOCALAPPDATA%\ReQue Print` (not `...\Programs\ReQue Print`); it shares the folder with the saved sign-in, which the uninstaller leaves alone.

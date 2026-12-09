@@ -1,0 +1,61 @@
+# A release is: git tag v1.2.0 && git push --tags
+# Needs two repository secrets: UPDATER_PRIVATE_KEY (contents of updater.key) and UPDATER_KEY_PASSWORD.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app
+      - name: Tag must match the app version
+        run: |
+          $tag = "${{ github.ref_name }}".TrimStart('v')
+          $ver = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches.Groups[1].Value
+          if ($tag -ne $ver) { throw "Tag v$tag does not match Cargo.toml version $ver" }
+      - run: cargo test
+      - run: cargo build --release
+      - run: cargo install cargo-packager --locked
+      - run: cargo packager --release
+      - name: Sign and write latest.json
+        env:
+          CARGO_PACKAGER_SIGN_PRIVATE_KEY: ${{ secrets.UPDATER_PRIVATE_KEY }}
+          CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD: ${{ secrets.UPDATER_KEY_PASSWORD }}
+        run: |
+          $ver = "${{ github.ref_name }}".TrimStart('v')
+          $built = Get-ChildItem target/packager -Filter "*-setup.exe" | Select-Object -First 1
+          $setup = "ReQuePrint-setup-$ver.exe"
+          Move-Item $built.FullName "target/packager/$setup"
+          cargo packager signer sign "target/packager/$setup"
+          $sig = (Get-Content "target/packager/$setup.sig" -Raw).Trim()
+          $notes = "ReQue Print $ver"
+          $feed = [ordered]@{
+            version   = $ver
+            notes     = $notes
+            pub_date  = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+            platforms = [ordered]@{
+              "windows-x86_64" = [ordered]@{
+                url       = "https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/$setup"
+                signature = $sig
+                format    = "nsis"
+              }
+            }
+          }
+          $feed | ConvertTo-Json -Depth 5 | Set-Content target/packager/latest.json -Encoding utf8NoBOM
+      - uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            app/target/packager/ReQuePrint-setup-*.exe
+            app/target/packager/latest.json
