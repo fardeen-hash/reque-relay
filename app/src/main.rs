@@ -97,8 +97,10 @@ async fn push_home(app: &Arc<App>) {
             (s.id.clone(), s.name.clone(), vm::station_address(s), chip.to_string(), tone as i32)
         })
         .collect();
+    let ready = rows.iter().filter(|r| r.4 == vm::Tone::Good as i32).count() as i32;
     app.set(move |g| {
         g.set_relay_text(ss(relay_text));
+        g.set_ready_count(ready);
         g.set_relay_tone(tone as i32);
         g.set_relay_restart(restart);
         g.set_last_ticket(ss(last));
@@ -504,7 +506,8 @@ fn wire(app: &Arc<App>, ui: &MainWindow) {
     g.on_open_slint(|| platform::open_url("https://slint.dev"));
 }
 
-/// Debug builds only: `REQUE_PRINT_DEMO=home|editor|settings|branch|unlock` shows a screen with sample data, no server needed.
+/// Debug builds only: `REQUE_PRINT_DEMO=home|editor|settings|branch|signin|unlock` shows a screen with sample data, no server
+/// needed. `REQUE_PRINT_DEMO_THEME=dark|light` forces a theme.
 #[cfg(debug_assertions)]
 fn demo(ui: &MainWindow) {
     let Ok(which) = std::env::var("REQUE_PRINT_DEMO") else { return };
@@ -513,6 +516,7 @@ fn demo(ui: &MainWindow) {
     g.set_stations(ModelRc::new(VecModel::from(vec![row("1", "Kitchen", "192.168.1.50:9100", "Ready", 1), row("2", "Bar", "Windows printer: EPSON TM-T20", "Paper low", 2), row("3", "Grill", "192.168.1.51:9100", "Can't reach", 3), row("4", "Dessert", "Bluetooth: COM5", "Unknown", 0)])));
     g.set_relay_text(ss("Online"));
     g.set_relay_tone(1);
+    g.set_ready_count(1);
     g.set_last_ticket(ss("Last ticket: order ab12cd34 on Kitchen, 2 min ago"));
     g.set_branch_title(ss("Main Street on Counter PC"));
     g.set_branches(strings(&["Main Street".to_string(), "Airport".to_string()]));
@@ -527,8 +531,14 @@ fn demo(ui: &MainWindow) {
         "branch" => SCREEN_BRANCH,
         "editor" => SCREEN_EDITOR,
         "settings" => SCREEN_SETTINGS,
+        "signin" => SCREEN_SIGN_IN,
         _ => SCREEN_HOME,
     });
+    match std::env::var("REQUE_PRINT_DEMO_THEME").as_deref() {
+        Ok("dark") => ui.global::<Palette>().set_color_scheme(slint::language::ColorScheme::Dark),
+        Ok("light") => ui.global::<Palette>().set_color_scheme(slint::language::ColorScheme::Light),
+        _ => {}
+    }
     if which == "unlock" {
         g.set_unlock_reason(ss("Changing a printer needs a fresh sign-in."));
         g.set_unlock_open(true);
@@ -566,6 +576,7 @@ fn main() {
         g.set_address(ss(platform::load_last_address()));
         g.set_device_name(ss(vm::default_device_name()));
         g.set_version(ss(updater::CURRENT_VERSION));
+        g.set_reduce_motion(!platform::animations_on());
         g.set_screen(if saved.is_some() { SCREEN_HOME } else { SCREEN_SIGN_IN });
         if let Some(m) = resume_error {
             g.set_error(ss(m));

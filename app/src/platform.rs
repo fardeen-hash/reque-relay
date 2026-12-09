@@ -42,7 +42,10 @@ mod win {
     use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, HANDLE, WAIT_OBJECT_0};
     use windows::Win32::System::Threading::{CreateEventW, CreateMutexW, SetEvent, WaitForSingleObject};
     use windows::Win32::UI::Shell::ShellExecuteW;
-    use windows::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, FindWindowW, SetForegroundWindow, SW_SHOWNORMAL};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        AllowSetForegroundWindow, FindWindowW, SetForegroundWindow, SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION, SW_SHOWNORMAL,
+        SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+    };
 
     /// Keeps the instance mutex and the "show" event alive for the life of the process.
     pub struct Instance {
@@ -91,6 +94,13 @@ mod win {
         }
     }
 
+    /// False when Windows "Show animations" is off; the screens then change without movement.
+    pub fn animations_on() -> bool {
+        let mut on = windows::core::BOOL(1);
+        let r = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some(&mut on as *mut _ as *mut _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) };
+        r.is_err() || on.as_bool()
+    }
+
     pub fn open_url(url: &str) {
         let u = windows::core::HSTRING::from(url);
         unsafe { ShellExecuteW(None, w!("open"), &u, None, None, SW_SHOWNORMAL) };
@@ -98,4 +108,4 @@ mod win {
 }
 
 #[cfg(windows)]
-pub use win::{bring_to_front, open_url, start, Instance, Start};
+pub use win::{animations_on, bring_to_front, open_url, start, Instance, Start};

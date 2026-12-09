@@ -1,6 +1,6 @@
 fn main() {
-    // fluent-light: the screens use fixed light colours, so don't follow Windows dark mode.
-    let config = slint_build::CompilerConfiguration::new().with_style("fluent-light".into());
+    // fluent: follows Windows light/dark; the screens pick their colours from it (Theme in ui/app.slint).
+    let config = slint_build::CompilerConfiguration::new().with_style("fluent".into());
     slint_build::compile_with_config("ui/app.slint", config).expect("slint compile");
 
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {

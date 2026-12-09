@@ -1,27 +1,15 @@
 // ReQue Print screens: Sign in, Branch, Home, Printer editor, Settings. Logic lives in Rust (src/main.rs); this file only
-// draws and reports clicks. Text is 14px or more; colours keep 4.5:1 contrast on their background.
-import { LineEdit, ComboBox, ScrollView } from "std-widgets.slint";
+// draws and reports clicks. Look and motion follow the instrument-ui language: neutral grey tiles on a light page, mono
+// figures and stamps, one accent, presses that sink and spring back. Colours keep 4.5:1 for text, 3:1 for marks.
+import { ScrollView, Palette } from "std-widgets.slint";
+export { Palette } // so debug demo mode can force dark (src/main.rs)
 
 export struct StationRow { id: string, name: string, address: string, chip: string, tone: int }
 export struct FoundRow { text: string }
 
-global Theme {
-    out property <color> bg: #F4F5F7;
-    out property <color> surface: #FFFFFF;
-    out property <color> border: #D3D8DF;
-    out property <color> text: #1A2330;
-    out property <color> muted: #485568;
-    out property <color> accent: #005FB8;
-    public pure function chip-bg(tone: int) -> color {
-        tone == 1 ? #DFF3E6 : tone == 2 ? #FFEFCC : tone == 3 ? #FCE1E1 : #E8EBEF
-    }
-    public pure function chip-fg(tone: int) -> color {
-        tone == 1 ? #145A2B : tone == 2 ? #6B4200 : tone == 3 ? #8F1B1B : #3A4656
-    }
-}
-
 export global AppState {
     in-out property <int> screen: 0; // 0 sign in, 1 branch, 2 home, 3 printer editor, 4 settings
+    in property <bool> reduce-motion; // Windows "Show animations" is off
     // sign in
     in-out property <string> address;
     in-out property <string> identifier;
@@ -39,6 +27,7 @@ export global AppState {
     in property <string> last-ticket;
     in property <string> branch-title;
     in property <[StationRow]> stations;
+    in property <int> ready-count;
     in property <string> note;
     in property <int> note-tone;
     // unlock dialog
@@ -87,12 +76,76 @@ export global AppState {
     callback open-slint();
 }
 
-// Own button (not the std one) so every button uses the same accent whatever Windows accent colour is set.
-component AppButton inherits Rectangle {
+// Tokens from the instrument-ui skill (tokens.json). Light/dark follows Windows.
+global Theme {
+    out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+    out property <color> paper: dark ? #0F0F0F : #F6F6F5;
+    out property <color> tile: dark ? #1B1B1B : #E8E8E7;
+    out property <color> sunk: dark ? #080808 : #DCDCDA;
+    out property <color> tile-active: dark ? #262626 : #FFFFFF;
+    out property <color> night: dark ? #E8E8E7 : #141414;
+    out property <color> night-ink: dark ? #111111 : #F2F2F2;
+    out property <color> night-ink-3: dark ? #555555 : #9A9A9A;
+    out property <color> ink: dark ? #EDEDED : #111111;
+    out property <color> ink-2: dark ? #BBBBBB : #424242;
+    out property <color> ink-3: dark ? #949494 : #5C5C5C;
+    out property <color> rule: dark ? #EDEDED21 : #1111111F;
+    out property <color> rule-strong: dark ? #EDEDED61 : #11111161;
+    out property <color> accent: #E8501A;
+    out property <color> on-accent: #111111;
+    out property <string> sans: "Segoe UI";
+    // shortcut: Cascadia Mono ships with Windows 11 only; bundle Geist Mono to get the same look on Windows 10.
+    out property <string> mono: "Cascadia Mono";
+    out property <duration> d-down: AppState.reduce-motion ? 0ms : 70ms;
+    out property <duration> d-press: AppState.reduce-motion ? 0ms : 234ms;
+    out property <duration> d-toggle: AppState.reduce-motion ? 0ms : 421ms;
+    out property <duration> d-roll: AppState.reduce-motion ? 0ms : 368ms;
+    out property <duration> d-settle: AppState.reduce-motion ? 0ms : 448ms;
+    out property <duration> d-hover: AppState.reduce-motion ? 0ms : 160ms;
+    out property <duration> d-fade: AppState.reduce-motion ? 80ms : 120ms;
+    out property <duration> stagger: AppState.reduce-motion ? 0ms : 24ms;
+
+    // Status colours: ok / warn / bad / unknown. The night tile is the inverted surface, so it takes the other set.
+    public pure function state(tone: int, on-night: bool) -> color {
+        (dark != on-night)
+            ? (tone == 1 ? #8FD19E : tone == 2 ? #E3B341 : tone == 3 ? #F2B8B5 : #949494)
+            : (tone == 1 ? #2F6B3A : tone == 2 ? #8A5A00 : tone == 3 ? #B3261E : #5C5C5C)
+    }
+    public pure function pad(n: int) -> string {
+        n < 10 ? "0" + n : "" + n
+    }
+}
+
+// Mono label: stamps in tile corners, section labels. Information, never decoration.
+component Stamp inherits Text {
+    font-family: Theme.mono;
+    font-size: 11px;
+    letter-spacing: 0.4px;
+    color: Theme.ink-3;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+component FocusRing inherits Rectangle {
+    in property <bool> show;
+    in property <length> radius: 10px;
+    x: -3px;
+    y: -3px;
+    border-radius: self.radius + 3px;
+    border-width: self.show ? 2px : 0px;
+    border-color: Theme.ink;
+}
+
+// Own button (not the std one) so every button looks the same whatever Windows accent colour is set.
+// Press: the face sinks in 70 ms and springs back; the click fires as normal, never after the animation.
+component Btn inherits Rectangle {
     in property <string> text;
-    in property <bool> primary: false;
+    in property <int> kind: 1; // 0 primary (ink), 1 secondary, 2 quiet, 3 accent
     in property <bool> enabled: true;
+    in property <bool> on-night: false;
+    in property <length> h: 40px;
     callback clicked();
+    property <bool> kb-focus; // ring only for keyboard focus, not after a mouse click
     accessible-role: button;
     accessible-label: root.text;
     accessible-enabled: root.enabled;
@@ -100,297 +153,770 @@ component AppButton inherits Rectangle {
     forward-focus: fs;
     horizontal-stretch: 0;
     vertical-stretch: 0;
-    height: 40px;
-    min-width: max(72px, lbl.preferred-width + 28px);
-    border-radius: 6px;
-    border-width: 1px;
-    border-color: root.primary ? Theme.accent : Theme.border;
-    background: !root.enabled ? (root.primary ? #9DB7D4 : #ECEEF1)
-        : root.primary ? (ta.pressed ? #004A8F : ta.has-hover ? #0A55A3 : Theme.accent)
-        : (ta.pressed ? #DDE1E7 : ta.has-hover ? #EEF0F3 : Theme.surface);
+    height: root.h;
+    min-width: max(64px, lbl.preferred-width + 32px);
+    opacity: root.enabled ? 1 : 0.4;
+    face := Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        border-radius: 10px;
+        border-width: root.kind == 1 ? 1px : 0px;
+        border-color: root.on-night ? Theme.night-ink-3 : Theme.rule-strong;
+        background: root.kind == 0 ? Theme.ink
+            : root.kind == 3 ? Theme.accent
+            : (ta.has-hover && root.enabled) ? (root.on-night ? #8080802E : Theme.rule)
+            : transparent;
+        animate background { duration: Theme.d-fade; }
+        lbl := Text {
+            text: root.text;
+            font-size: 14px;
+            font-weight: 500;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            color: root.kind == 0 ? Theme.paper : root.kind == 3 ? Theme.on-accent : root.on-night ? Theme.night-ink : Theme.ink;
+        }
+    }
     ta := TouchArea {
         enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
         clicked => { fs.focus(); root.clicked(); }
     }
     fs := FocusScope {
         enabled: root.enabled;
+        focus-gained(reason) => { if (reason == FocusReason.tab-navigation) { root.kb-focus = true; } if (reason == FocusReason.pointer-click) { root.kb-focus = false; } }
         key-pressed(e) => {
             if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; }
             return reject;
         }
     }
-    lbl := Text {
-        text: root.text;
-        font-size: 15px;
-        font-weight: 600;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-        color: !root.enabled ? #6B7686 : root.primary ? #FFFFFF : Theme.text;
-    }
-    Rectangle {
-        border-radius: 6px;
-        border-width: fs.has-focus ? 2px : 0px;
-        border-color: Theme.text;
-    }
+    FocusRing { show: fs.has-focus && root.kb-focus; width: root.width + 6px; height: root.height + 6px; }
+    states [
+        down when ta.pressed && root.enabled: {
+            face.x: root.width * 0.015;
+            face.y: root.height * 0.015 + 1px;
+            face.width: root.width * 0.97;
+            face.height: root.height * 0.97;
+            in {
+                animate face.x, face.y, face.width, face.height { duration: Theme.d-down; easing: cubic-bezier(0.3, 0, 0.2, 1); }
+            }
+            out {
+                animate face.x, face.y, face.width, face.height { duration: Theme.d-press; easing: cubic-bezier(0.2, 0.9, 0.3, 1); }
+            }
+        }
+    ]
 }
 
 component Title inherits Text {
-    font-size: 22px;
-    font-weight: 700;
-    color: Theme.text;
+    font-size: 24px;
+    font-weight: 400;
+    color: Theme.ink;
+    wrap: word-wrap;
 }
 
 component Body inherits Text {
     font-size: 14px;
-    color: Theme.text;
+    color: Theme.ink-2;
     wrap: word-wrap;
 }
 
-component Muted inherits Text {
+component ErrorText inherits Text {
     font-size: 14px;
-    color: Theme.muted;
+    color: Theme.state(3, false);
     wrap: word-wrap;
 }
 
-component Card inherits Rectangle {
-    background: Theme.surface;
-    border-color: Theme.border;
-    border-width: 1px;
-    border-radius: 10px;
+component Tile inherits Rectangle {
+    in property <bool> active;
+    background: self.active ? Theme.tile-active : Theme.tile;
+    border-radius: 8px;
+    animate background { duration: Theme.d-fade; }
 }
 
-component Chip inherits Rectangle {
+// Section head: accent dash, title, count stamp, strong rule below.
+component SectionHead inherits VerticalLayout {
+    in property <string> title;
+    in property <string> stamp;
+    vertical-stretch: 0;
+    spacing: 8px;
+    HorizontalLayout {
+        spacing: 10px;
+        Rectangle {
+            width: 14px;
+            Rectangle { width: 14px; height: 2px; background: Theme.accent; }
+        }
+        Text { text: root.title; font-size: 20px; color: Theme.ink; vertical-alignment: center; }
+        Rectangle { }
+        Stamp { text: root.stamp; horizontal-stretch: 0; }
+    }
+    Rectangle { height: 1px; background: Theme.rule-strong; }
+}
+
+component StatusChip inherits Rectangle {
     in property <string> text;
     in property <int> tone;
-    background: Theme.chip-bg(tone);
-    border-radius: 12px;
-    min-width: 24px;
+    in property <bool> on-night;
     height: 24px;
-    HorizontalLayout {
+    width: row.preferred-width;
+    border-radius: 12px;
+    background: self.on-night ? transparent : Theme.sunk;
+    border-width: self.on-night ? 1px : 0px;
+    border-color: Theme.night-ink-3;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.text;
+    row := HorizontalLayout {
         padding-left: 10px;
         padding-right: 10px;
-        Text { text: root.text; font-size: 14px; font-weight: 600; color: Theme.chip-fg(root.tone); vertical-alignment: center; }
+        spacing: 6px;
+        Rectangle {
+            width: 6px;
+            Rectangle { width: 6px; height: 6px; border-radius: 3px; background: Theme.state(root.tone, root.on-night); }
+        }
+        Text {
+            text: root.text.to-uppercase();
+            font-family: Theme.mono;
+            font-size: 11px;
+            letter-spacing: 0.4px;
+            vertical-alignment: center;
+            color: root.on-night ? Theme.night-ink : Theme.ink;
+        }
     }
 }
 
+// Text field: sunk well, ink ring on focus, right-click menu like the std LineEdit.
 component Field inherits VerticalLayout {
     in property <string> label;
     in property <string> placeholder;
     in property <InputType> input-type: InputType.text;
     in property <bool> enabled: true;
-    in-out property <string> text <=> edit.text;
+    in property <bool> mono: false;
+    in-out property <string> text <=> ti.text;
     callback accepted(string);
-    spacing: 4px;
-    Body { text: root.label; font-weight: 600; }
-    edit := LineEdit {
-        placeholder-text: root.placeholder;
-        input-type: root.input-type;
-        enabled: root.enabled;
-        font-size: 15px;
-        accessible-label: root.label;
-        accepted(t) => { root.accepted(t); }
+    forward-focus: ti;
+    spacing: 6px;
+    vertical-stretch: 0;
+    alignment: start;
+    Text { text: root.label; font-size: 13px; color: Theme.ink-2; vertical-stretch: 0; }
+    Rectangle {
+        height: 40px;
+        vertical-stretch: 0;
+        border-radius: 10px;
+        background: Theme.sunk;
+        border-width: ti.has-focus ? 1px : 0px;
+        border-color: Theme.ink;
+        ContextMenuArea {
+            Menu {
+                MenuItem { title: "Cut"; enabled: root.input-type != InputType.password; activated => { ti.cut(); } }
+                MenuItem { title: "Copy"; enabled: root.input-type != InputType.password; activated => { ti.copy(); } }
+                MenuItem { title: "Paste"; activated => { ti.paste(); } }
+                MenuItem { title: "Select all"; activated => { ti.select-all(); } }
+            }
+            if ti.text == "": Text {
+                x: 12px;
+                width: parent.width - 24px;
+                text: root.placeholder;
+                font-family: root.mono ? Theme.mono : Theme.sans;
+                font-size: 15px;
+                color: Theme.ink-3;
+                vertical-alignment: center;
+            }
+            ti := TextInput {
+                x: 12px;
+                width: parent.width - 24px;
+                height: parent.height;
+                input-type: root.input-type;
+                enabled: root.enabled;
+                single-line: true;
+                font-family: root.mono ? Theme.mono : Theme.sans;
+                font-size: 15px;
+                color: root.enabled ? Theme.ink : Theme.ink-3;
+                selection-background-color: Theme.accent.transparentize(55%);
+                selection-foreground-color: Theme.ink;
+                vertical-alignment: center;
+                accessible-label: root.label;
+                accepted => { root.accepted(self.text); }
+            }
+        }
     }
 }
 
-component ErrorText inherits Text {
-    font-size: 14px;
-    color: #A31515;
-    wrap: word-wrap;
+// Segmented control: one thumb slides under the chosen option with the toggle spring (small detent).
+component SegOption inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+    property <bool> kb-focus;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-description: root.selected ? "selected" : "";
+    accessible-action-default => { root.clicked(); }
+    forward-focus: fs;
+    Text {
+        text: root.text;
+        font-size: 13px;
+        font-weight: 500;
+        color: root.selected ? Theme.ink : Theme.ink-2;
+        animate color { duration: Theme.d-fade; }
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { fs.focus(); root.clicked(); } }
+    fs := FocusScope {
+        focus-gained(reason) => { if (reason == FocusReason.tab-navigation) { root.kb-focus = true; } if (reason == FocusReason.pointer-click) { root.kb-focus = false; } }
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; }
+            return reject;
+        }
+    }
+    FocusRing { show: fs.has-focus && root.kb-focus; radius: 16px; width: root.width + 6px; height: root.height + 6px; }
 }
 
-// Row of options (one selected). Each is a real Button, so Tab / Space work.
-component Choice inherits HorizontalLayout {
+component Segmented inherits Rectangle {
     in property <[string]> options;
     in property <int> current;
+    in property <length> seg-w: 112px;
     callback picked(int);
-    spacing: 8px;
-    alignment: start;
-    for o[i] in root.options: AppButton {
+    width: self.options.length * self.seg-w + 6px;
+    height: 38px;
+    border-radius: 19px;
+    background: Theme.sunk;
+    Rectangle {
+        x: 3px + root.current * root.seg-w;
+        y: 3px;
+        width: root.seg-w;
+        height: 32px;
+        border-radius: 16px;
+        background: Theme.tile-active;
+        border-width: 1px;
+        border-color: Theme.rule;
+        animate x { duration: Theme.d-toggle; easing: cubic-bezier(0.34, 1.3, 0.64, 1); }
+    }
+    for o[i] in root.options: SegOption {
+        x: 3px + i * root.seg-w;
+        y: 3px;
+        width: root.seg-w;
+        height: 32px;
         text: o;
-        primary: i == root.current;
-        accessible-description: i == root.current ? "selected" : "";
+        selected: i == root.current;
         clicked => { root.picked(i); }
+    }
+}
+
+component Switch inherits Rectangle {
+    in-out property <bool> checked;
+    in property <string> label;
+    callback toggled(bool);
+    property <bool> kb-focus;
+    function flip() { root.checked = !root.checked; root.toggled(root.checked); }
+    width: 40px;
+    height: 22px;
+    border-radius: 11px;
+    background: self.checked ? Theme.accent : Theme.sunk;
+    border-width: self.checked ? 0px : 1px;
+    border-color: Theme.rule-strong;
+    animate background { duration: Theme.d-fade; }
+    accessible-role: switch;
+    accessible-label: root.label;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-action-default => { root.flip(); }
+    forward-focus: fs;
+    Rectangle {
+        x: root.checked ? 21px : 3px;
+        y: 3px;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: root.checked ? Theme.on-accent : Theme.ink;
+        animate x { duration: Theme.d-toggle; easing: cubic-bezier(0.34, 1.3, 0.64, 1); }
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { fs.focus(); root.flip(); } }
+    fs := FocusScope {
+        focus-gained(reason) => { if (reason == FocusReason.tab-navigation) { root.kb-focus = true; } if (reason == FocusReason.pointer-click) { root.kb-focus = false; } }
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) { root.flip(); return accept; }
+            return reject;
+        }
+    }
+    FocusRing { show: fs.has-focus && root.kb-focus; radius: 11px; width: root.width + 6px; height: root.height + 6px; }
+}
+
+// Numbered row of a list (branches, Windows printers, printers found on the network).
+component OptionRow inherits Rectangle {
+    in property <string> num;
+    in property <string> text;
+    in property <bool> selected;
+    in property <bool> mono;
+    callback clicked();
+    property <bool> kb-focus;
+    height: 44px;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-description: root.selected ? "selected" : "";
+    accessible-action-default => { root.clicked(); }
+    forward-focus: fs;
+    background: ta.has-hover ? Theme.tile-active : transparent;
+    animate background { duration: Theme.d-fade; }
+    Rectangle { y: 0; height: 1px; background: Theme.rule; }
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 12px;
+        spacing: 12px;
+        Stamp { text: root.num; width: 22px; }
+        Text {
+            text: root.text;
+            font-family: root.mono ? Theme.mono : Theme.sans;
+            font-size: root.mono ? 13px : 15px;
+            color: root.selected ? Theme.ink : Theme.ink-2;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { fs.focus(); root.clicked(); } }
+    fs := FocusScope {
+        focus-gained(reason) => { if (reason == FocusReason.tab-navigation) { root.kb-focus = true; } if (reason == FocusReason.pointer-click) { root.kb-focus = false; } }
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; }
+            return reject;
+        }
+    }
+    Rectangle {
+        x: 2px;
+        y: 2px;
+        width: parent.width - 4px;
+        height: parent.height - 4px;
+        border-radius: 6px;
+        border-width: fs.has-focus && root.kb-focus ? 2px : 0px;
+        border-color: Theme.ink;
+    }
+}
+
+// Pick one from a list; the accent bar slides to the chosen row.
+// shortcut: no scrolling inside the list, fine for the few branches/printers a site has; wrap in a ScrollView if lists grow past ~8.
+component OptionList inherits Rectangle {
+    in property <[string]> options;
+    in-out property <int> current;
+    callback picked(int);
+    height: self.options.length * 44px;
+    for o[i] in root.options: OptionRow {
+        x: 0;
+        y: i * 44px;
+        width: root.width;
+        num: Theme.pad(i + 1);
+        text: o;
+        selected: i == root.current;
+        clicked => { root.current = i; root.picked(i); }
+    }
+    if root.current >= 0 && root.current < root.options.length: Rectangle {
+        x: 0;
+        y: root.current * 44px + 8px;
+        width: 2px;
+        height: 28px;
+        background: Theme.accent;
+        animate y { duration: Theme.d-toggle; easing: cubic-bezier(0.34, 1.3, 0.64, 1); }
+    }
+}
+
+// One drum of a mechanical counter: only the digit that changes rolls.
+component RollDigit inherits Rectangle {
+    in property <int> value;
+    in property <length> size;
+    in property <color> ink;
+    property <length> h: self.size * 1.2;
+    width: self.size * 0.6;
+    height: self.h;
+    clip: true;
+    accessible-role: none;
+    Rectangle {
+        x: 0;
+        y: -root.value * root.h;
+        width: root.width;
+        height: root.h * 10;
+        animate y { duration: Theme.d-roll; easing: cubic-bezier(0.25, 1.1, 0.5, 1); }
+        for d in 10: Text {
+            x: 0;
+            y: d * root.h;
+            width: root.width;
+            height: root.h;
+            text: d;
+            font-family: Theme.mono;
+            font-size: root.size;
+            font-weight: 200;
+            color: root.ink;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// The product's object: a receipt printer with its paper and status light, sitting on a contact shadow.
+// It is light plastic in both themes, like a photographed object.
+component PrinterObject inherits Rectangle {
+    in property <int> tone: 1;
+    in property <bool> lifted;
+    width: 96px;
+    height: 80px;
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - 12px;
+        width: root.lifted ? 74px : 70px;
+        height: 9px;
+        border-radius: 4.5px;
+        background: root.lifted ? #00000014 : #0000001A;
+        animate width, background { duration: Theme.d-hover; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    }
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - 10px;
+        width: 52px;
+        height: 5px;
+        border-radius: 2.5px;
+        background: root.lifted ? #0000001F : #00000029;
+        animate background { duration: Theme.d-hover; }
+    }
+    Rectangle {
+        x: 10px;
+        y: root.lifted ? 10px : 12px;
+        width: 76px;
+        height: 54px;
+        animate y { duration: Theme.d-hover; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        Rectangle { x: 20px; y: -9px; width: 36px; height: 16px; background: #FFFFFF; border-width: 1px; border-color: #D2D2D2; border-radius: 2px; }
+        Rectangle { x: 0; y: 0; width: 76px; height: 54px; border-radius: 9px; background: #F8F8F8; border-width: 1px; border-color: #D2D2D2; }
+        Rectangle { x: 1px; y: 1px; width: 74px; height: 14px; border-radius: 8px; background: #EEEEEE; }
+        Rectangle { x: 14px; y: 3px; width: 48px; height: 4px; border-radius: 2px; background: #C8C8C8; }
+        for l in 3: Rectangle { x: 12px; y: 25px + l * 7px; width: 36px; height: 3px; border-radius: 1.5px; background: #D2D2D2; }
+        Rectangle { x: 58px; y: 36px; width: 8px; height: 8px; border-radius: 4px; background: #D2D2D2; }
+        Rectangle {
+            x: 60px;
+            y: 38px;
+            width: 4px;
+            height: 4px;
+            border-radius: 2px;
+            background: root.tone == 1 ? #2FA84F : root.tone == 2 ? #E3A008 : root.tone == 3 ? #D93025 : #9A9A9A;
+        }
     }
 }
 
 component Header inherits HorizontalLayout {
     in property <string> title;
-    in property <bool> show-back: true;
     spacing: 12px;
-    alignment: start;
-    if root.show-back: AppButton { text: "Back"; clicked => { AppState.back(); } }
-    Title { text: root.title; vertical-alignment: center; }
+    height: 40px;
+    Btn { text: "Back"; h: 36px; clicked => { AppState.back(); } }
+    Text { text: root.title; font-size: 20px; color: Theme.ink; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+}
+
+// Screens arrive: rise 8 px and settle. Leaving is instant (the old screen is simply gone).
+component Arrive inherits Rectangle {
+    property <bool> shown;
+    init => { self.shown = true; }
+    opacity: self.shown ? 1 : 0;
+    y: self.shown ? 0px : 8px;
+    animate opacity, y { duration: Theme.d-settle; easing: cubic-bezier(0.22, 1, 0.36, 1); }
 }
 
 component SignInScreen inherits VerticalLayout {
-    padding: 28px;
-    spacing: 14px;
-    Title { text: "Sign in to ReQue Print"; }
-    Muted { text: "Use the owner or manager account for your restaurant. Your password is not saved."; }
-    address := Field { label: "ReQue address"; placeholder: "reque.cloud"; text <=> AppState.address; enabled: !AppState.busy; }
-    who := Field { label: "Email or phone"; text <=> AppState.identifier; enabled: !AppState.busy; }
-    pw := Field {
-        label: "Password";
-        input-type: InputType.password;
-        text <=> AppState.password;
-        enabled: !AppState.busy;
-        accepted => { AppState.sign-in(AppState.address, AppState.identifier, AppState.password); }
+    padding: 16px;
+    spacing: 12px;
+    Tile {
+        height: 132px;
+        PrinterObject { y: 30px; }
+        Stamp { x: 16px; y: 14px; text: "REQUE PRINT"; }
+        Stamp { x: parent.width - self.width - 16px; y: 14px; text: "V" + AppState.version; }
+        Stamp { x: 16px; y: parent.height - self.height - 14px; text: "ESC/POS"; }
+        Stamp { x: parent.width - self.width - 16px; y: parent.height - self.height - 14px; text: "80MM · 58MM"; }
     }
-    if AppState.error != "": ErrorText { text: AppState.error; }
-    AppButton {
-        text: AppState.busy ? "Signing in..." : "Sign in";
-        primary: true;
-        enabled: !AppState.busy;
-        clicked => { AppState.sign-in(AppState.address, AppState.identifier, AppState.password); }
+    VerticalLayout {
+        padding-left: 4px;
+        padding-right: 4px;
+        spacing: 12px;
+        Title { text: "Sign in to ReQue Print"; }
+        Body { text: "Use the owner or manager account for your restaurant. Your password is not saved."; }
+        Field { label: "ReQue address"; placeholder: "reque.cloud"; mono: true; text <=> AppState.address; enabled: !AppState.busy; }
+        Field { label: "Email or phone"; text <=> AppState.identifier; enabled: !AppState.busy; }
+        Field {
+            label: "Password";
+            input-type: InputType.password;
+            text <=> AppState.password;
+            enabled: !AppState.busy;
+            accepted => { AppState.sign-in(AppState.address, AppState.identifier, AppState.password); }
+        }
+        if AppState.error != "": ErrorText { text: AppState.error; }
+        Btn {
+            text: AppState.busy ? "Signing in..." : "Sign in";
+            kind: 0;
+            enabled: !AppState.busy;
+            clicked => { AppState.sign-in(AppState.address, AppState.identifier, AppState.password); }
+        }
     }
     Rectangle { }
 }
 
 component BranchScreen inherits VerticalLayout {
-    padding: 28px;
-    spacing: 14px;
+    padding: 20px;
+    spacing: 12px;
     Title { text: "Which branch prints here?"; }
-    Muted { text: "Kitchen tickets for this branch will print on the printers next to this computer."; }
-    Body { text: "Branch"; font-weight: 600; }
-    ComboBox {
-        model: AppState.branches;
-        current-index <=> AppState.branch-index;
-        enabled: !AppState.busy;
+    Body { text: "Kitchen tickets for this branch will print on the printers next to this computer."; }
+    SectionHead { title: "Branch"; stamp: "[" + Theme.pad(AppState.branches.length) + "]"; }
+    OptionList {
+        options: AppState.branches;
+        current <=> AppState.branch-index;
+        accessible-role: list;
         accessible-label: "Branch";
     }
     Field { label: "Name of this computer"; placeholder: "Counter PC"; text <=> AppState.device-name; enabled: !AppState.busy; }
     if AppState.error != "": ErrorText { text: AppState.error; }
-    AppButton {
+    Btn {
         text: AppState.busy ? "Setting up..." : "Continue";
-        primary: true;
+        kind: 0;
         enabled: !AppState.busy;
         clicked => { AppState.continue-branch(AppState.branch-index, AppState.device-name); }
     }
     Rectangle { }
 }
 
-component StationCard inherits Card {
+component StationTile inherits Rectangle {
     in property <StationRow> data;
-    height: 92px;
-    VerticalLayout {
-        padding: 14px;
-        spacing: 8px;
-        HorizontalLayout {
-            spacing: 8px;
-            Text { text: root.data.name; font-size: 16px; font-weight: 700; color: Theme.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 0; }
-            Chip { text: root.data.chip; tone: root.data.tone; y: 0px; }
-            Rectangle { }
+    in property <int> index;
+    in property <length> base-y;
+    property <bool> shown;
+    init => { self.shown = true; }
+    y: self.base-y + (self.shown ? 0px : 8px);
+    opacity: self.shown ? 1 : 0;
+    animate y, opacity { duration: Theme.d-settle; delay: min(self.index, 8) * Theme.stagger; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    border-radius: 8px;
+    background: hover.has-hover ? Theme.tile-active : Theme.tile;
+    animate background { duration: Theme.d-fade; }
+    hover := TouchArea {
+        Stamp { x: 16px; y: 14px; text: Theme.pad(root.index + 1); }
+        StatusChip { x: parent.width - self.width - 12px; y: 10px; text: root.data.chip; tone: root.data.tone; }
+        PrinterObject { x: (parent.width - self.width) / 2; y: 40px; tone: root.data.tone; lifted: hover.has-hover; }
+        Text {
+            x: 16px;
+            y: 128px;
+            width: parent.width - 32px;
+            text: root.data.name;
+            font-size: 15px;
+            font-weight: 500;
+            color: Theme.ink;
+            overflow: elide;
+        }
+        Text {
+            x: 16px;
+            y: 150px;
+            width: parent.width - 32px;
+            text: root.data.address;
+            font-family: Theme.mono;
+            font-size: 12px;
+            color: Theme.ink-2;
+            overflow: elide;
         }
         HorizontalLayout {
+            x: 12px;
+            y: parent.height - 48px;
+            width: parent.width - 24px;
+            height: 36px;
             spacing: 8px;
-            Text { text: root.data.address; font-size: 14px; color: Theme.muted; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-            AppButton { text: "Printer"; clicked => { AppState.edit-station(root.data.id); } }
-            AppButton { text: "Test print"; clicked => { AppState.test-print(root.data.id); } }
+            Btn { text: "Printer"; h: 36px; horizontal-stretch: 1; clicked => { AppState.edit-station(root.data.id); } }
+            Btn { text: "Test print"; h: 36px; horizontal-stretch: 1; clicked => { AppState.test-print(root.data.id); } }
         }
     }
 }
 
+// The one night tile: is this computer printing, and how many printers are ready.
+component RelayTile inherits Rectangle {
+    property <int> total: AppState.stations.length;
+    property <length> size: 80px;
+    border-radius: 8px;
+    background: Theme.night;
+    height: AppState.relay-restart ? 236px : 188px;
+    Stamp { x: 20px; y: 16px; text: "RELAY"; color: Theme.night-ink-3; }
+    StatusChip { x: parent.width - self.width - 16px; y: 12px; text: AppState.relay-text; tone: AppState.relay-tone; on-night: true; }
+    hero := HorizontalLayout {
+        alignment: start;
+        x: 16px;
+        y: 38px;
+        height: root.size * 1.2;
+        accessible-role: text;
+        accessible-label: root.total == 0 ? "No stations" : AppState.ready-count + " of " + root.total + " printers ready";
+        if root.total == 0: Text {
+            text: "--";
+            font-family: Theme.mono;
+            font-size: root.size;
+            font-weight: 200;
+            color: Theme.night-ink;
+            vertical-alignment: center;
+        }
+        if root.total >= 10: RollDigit { value: floor(AppState.ready-count / 10); size: root.size; ink: Theme.night-ink; }
+        if root.total > 0: RollDigit { value: mod(AppState.ready-count, 10); size: root.size; ink: Theme.night-ink; }
+        if root.total > 0: Text {
+            text: "/" + root.total;
+            font-family: Theme.mono;
+            font-size: root.size * 0.45;
+            font-weight: 300;
+            color: Theme.night-ink-3;
+            vertical-alignment: bottom;
+        }
+        Stamp {
+            text: "  PRINTERS READY";
+            color: Theme.night-ink-3;
+            vertical-alignment: bottom;
+            height: root.size * 1.2 - 16px;
+        }
+    }
+    Text {
+        x: 20px;
+        y: 38px + root.size * 1.2 + 8px;
+        width: parent.width - 40px;
+        text: AppState.last-ticket;
+        font-size: 13px;
+        color: Theme.night-ink;
+        overflow: elide;
+    }
+    if AppState.relay-restart: Btn {
+        x: 20px;
+        y: parent.height - 56px;
+        kind: 3;
+        text: "Set up this computer again";
+        clicked => { AppState.set-up-again(); }
+    }
+}
+
 component HomeScreen inherits VerticalLayout {
-    padding: 24px;
-    spacing: 12px;
+    padding: 16px;
+    spacing: 8px;
     HorizontalLayout {
+        height: 44px;
         spacing: 8px;
         VerticalLayout {
+            alignment: center;
+            spacing: 2px;
             horizontal-stretch: 1;
-            Title { text: "ReQue Print"; }
-            Muted { text: AppState.branch-title; }
-        }
-        AppButton { text: "Settings"; clicked => { AppState.open-settings(); } }
-    }
-    Card {
-        height: AppState.relay-restart ? 118px : 78px;
-        VerticalLayout {
-            padding: 14px;
-            spacing: 8px;
             HorizontalLayout {
-                spacing: 10px;
-                Chip { text: AppState.relay-text; tone: AppState.relay-tone; }
-                Rectangle { }
+                alignment: start;
+                spacing: 6px;
+                Text { text: "ReQue Print"; font-size: 18px; font-weight: 500; color: Theme.ink; letter-spacing: -0.3px; }
+                Rectangle {
+                    width: 7px;
+                    Rectangle { width: 7px; height: 7px; border-radius: 3.5px; background: Theme.accent; }
+                }
             }
-            Muted { text: AppState.last-ticket; }
-            if AppState.relay-restart: AppButton { text: "Set up this computer again"; primary: true; clicked => { AppState.set-up-again(); } }
+            Stamp { text: AppState.branch-title.to-uppercase(); }
         }
+        Btn { text: "Settings"; h: 36px; clicked => { AppState.open-settings(); } }
     }
+    RelayTile { vertical-stretch: 0; }
     if AppState.note != "": Text {
         text: AppState.note;
         font-size: 14px;
         wrap: word-wrap;
-        color: AppState.note-tone == 3 ? #A31515 : Theme.chip-fg(AppState.note-tone);
+        color: Theme.state(AppState.note-tone, false);
     }
-    Body { text: "Stations"; font-weight: 700; font-size: 16px; }
-    if AppState.stations.length == 0: Card {
+    Rectangle { height: 8px; }
+    SectionHead { title: "Stations"; stamp: "[" + Theme.pad(AppState.stations.length) + "]"; }
+    if AppState.stations.length == 0: Tile {
         height: 110px;
         VerticalLayout {
-            padding: 14px;
-            spacing: 8px;
-            Muted { text: "Sign in again to see this branch's stations and change their printers."; }
-            AppButton { text: "Show stations"; clicked => { AppState.show-stations(); } }
+            padding: 16px;
+            spacing: 10px;
+            Body { text: "Sign in again to see this branch's stations and change their printers."; }
+            HorizontalLayout {
+                alignment: start;
+                Btn { text: "Show stations"; clicked => { AppState.show-stations(); } }
+            }
         }
     }
     if AppState.stations.length > 0: ScrollView {
-        VerticalLayout {
-            spacing: 10px;
-            for row in AppState.stations: StationCard { data: row; }
+        vertical-stretch: 1;
+        property <int> cols: self.visible-width > 700px ? 3 : 2;
+        property <length> tile-w: (self.visible-width - (self.cols - 1) * 8px) / self.cols;
+        property <length> tile-h: 228px;
+        content-width: self.visible-width;
+        content-height: ceil(AppState.stations.length / self.cols) * (self.tile-h + 8px);
+        for row[i] in AppState.stations: StationTile {
+            data: row;
+            index: i;
+            x: mod(i, parent.cols) * (parent.tile-w + 8px);
+            base-y: floor(i / parent.cols) * (parent.tile-h + 8px);
+            width: parent.tile-w;
+            height: parent.tile-h;
         }
     }
     if AppState.stations.length == 0: Rectangle { }
 }
 
 component EditorScreen inherits VerticalLayout {
-    padding: 24px;
+    padding: 16px;
     spacing: 12px;
     Header { title: AppState.editor-title; }
     ScrollView {
         VerticalLayout {
-            spacing: 12px;
+            spacing: 8px;
             padding-right: 12px;
             alignment: start;
-            Body { text: "How is the printer connected?"; font-weight: 600; }
-            Choice {
-                options: ["Network", "USB / Windows", "Bluetooth"];
-                current: AppState.kind;
-                picked(i) => { AppState.kind = i; }
-            }
-            if AppState.kind == 0: VerticalLayout {
-                spacing: 10px;
-                HorizontalLayout {
-                    spacing: 8px;
-                    AppButton { text: AppState.scanning ? "Searching..." : "Find printers"; enabled: !AppState.scanning; clicked => { AppState.find-printers(); } }
-                    Muted { text: AppState.scan-note; vertical-alignment: center; horizontal-stretch: 1; }
+            Tile {
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 12px;
+                    Stamp { text: "01  CONNECTION"; }
+                    HorizontalLayout {
+                        alignment: start;
+                        Segmented {
+                            options: ["Network", "USB / Windows", "Bluetooth"];
+                            seg-w: 118px;
+                            current: AppState.kind;
+                            picked(i) => { AppState.kind = i; }
+                        }
+                    }
+                    if AppState.kind == 0: VerticalLayout {
+                        spacing: 10px;
+                        HorizontalLayout {
+                            spacing: 10px;
+                            Btn { text: AppState.scanning ? "Searching..." : "Find printers"; enabled: !AppState.scanning; clicked => { AppState.find-printers(); } }
+                            Body { text: AppState.scan-note; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; }
+                        }
+                        if AppState.found.length > 0: VerticalLayout {
+                            for f[i] in AppState.found: OptionRow { num: Theme.pad(i + 1); text: f.text; mono: true; clicked => { AppState.pick-found(i); } }
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            Field { label: "Printer IP address"; placeholder: "192.168.1.50"; mono: true; text <=> AppState.ip; horizontal-stretch: 3; }
+                            Field { label: "Port"; mono: true; text <=> AppState.port; horizontal-stretch: 1; }
+                        }
+                    }
+                    if AppState.kind == 1: VerticalLayout {
+                        spacing: 8px;
+                        Text { text: "Printer installed in Windows"; font-size: 13px; color: Theme.ink-2; }
+                        if AppState.usb-printers.length == 0: Body { text: "No printers found. Install the printer in Windows first."; }
+                        if AppState.usb-printers.length > 0: OptionList {
+                            options: AppState.usb-printers;
+                            current <=> AppState.usb-index;
+                            accessible-role: list;
+                            accessible-label: "Windows printer";
+                        }
+                    }
+                    if AppState.kind == 2: Field { label: "Bluetooth COM port"; placeholder: "COM5"; mono: true; text <=> AppState.com-port; }
                 }
-                for f[i] in AppState.found: AppButton { text: f.text; clicked => { AppState.pick-found(i); } }
-                HorizontalLayout {
-                    spacing: 10px;
-                    Field { label: "Printer IP address"; placeholder: "192.168.1.50"; text <=> AppState.ip; horizontal-stretch: 3; }
-                    Field { label: "Port"; text <=> AppState.port; horizontal-stretch: 1; }
-                }
             }
-            if AppState.kind == 1: VerticalLayout {
-                spacing: 8px;
-                Body { text: "Printer installed in Windows"; font-weight: 600; }
-                if AppState.usb-printers.length == 0: Muted { text: "No printers found. Install the printer in Windows first."; }
-                if AppState.usb-printers.length > 0: ComboBox {
-                    model: AppState.usb-printers;
-                    current-index <=> AppState.usb-index;
-                    accessible-label: "Windows printer";
+            Tile {
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 12px;
+                    Stamp { text: "02  PAPER WIDTH"; }
+                    HorizontalLayout {
+                        alignment: start;
+                        Segmented {
+                            options: ["80 mm", "58 mm"];
+                            seg-w: 96px;
+                            current: AppState.paper;
+                            picked(i) => { AppState.paper = i; }
+                        }
+                    }
                 }
-            }
-            if AppState.kind == 2: Field { label: "Bluetooth COM port"; placeholder: "COM5"; text <=> AppState.com-port; }
-            Body { text: "Paper width"; font-weight: 600; }
-            Choice {
-                options: ["80 mm", "58 mm"];
-                current: AppState.paper;
-                picked(i) => { AppState.paper = i; }
             }
             if AppState.editor-error != "": ErrorText { text: AppState.editor-error; }
-            AppButton {
+            Btn {
                 text: AppState.editor-busy ? "Saving..." : "Save printer";
-                primary: true;
+                kind: 0;
                 enabled: !AppState.editor-busy;
                 clicked => { AppState.save-station(AppState.kind, AppState.ip, AppState.port, AppState.usb-index, AppState.com-port, AppState.paper); }
             }
@@ -398,73 +924,100 @@ component EditorScreen inherits VerticalLayout {
     }
 }
 
-component SettingsScreen inherits VerticalLayout {
-    padding: 24px;
-    spacing: 14px;
-    Header { title: "Settings and About"; }
-    Card {
-        height: 74px;
-        VerticalLayout {
-            padding: 14px;
-            spacing: 2px;
-            Muted { text: "ReQue address"; }
-            Body { text: AppState.settings-address; font-weight: 600; }
+// Hairline spec row: label left, mono value right.
+component SpecRow inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+    HorizontalLayout {
+        height: 40px;
+        spacing: 12px;
+        Text { text: root.label; font-size: 13px; color: Theme.ink-2; vertical-alignment: center; horizontal-stretch: 0; }
+        Text {
+            text: root.value;
+            font-family: Theme.mono;
+            font-size: 13px;
+            color: Theme.ink;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
         }
     }
-    Card {
-        height: 64px;
-        HorizontalLayout {
-            padding: 14px;
-            spacing: 10px;
-            Body { text: "Start ReQue Print when Windows starts"; vertical-alignment: center; horizontal-stretch: 1; }
-            AppButton {
-                text: AppState.autostart ? "On" : "Off";
-                primary: AppState.autostart;
-                accessible-label: "Start when Windows starts";
-                accessible-description: AppState.autostart ? "on" : "off";
-                clicked => {
-                    AppState.autostart = !AppState.autostart;
-                    AppState.toggle-autostart(AppState.autostart);
+    Rectangle { height: 1px; background: Theme.rule; }
+}
+
+component SettingsScreen inherits VerticalLayout {
+    padding: 16px;
+    spacing: 8px;
+    Header { title: "Settings and about"; }
+    Tile {
+        VerticalLayout {
+            padding: 16px;
+            padding-top: 12px;
+            padding-bottom: 4px;
+            Stamp { text: "THIS COMPUTER"; height: 24px; }
+            Rectangle { height: 1px; background: Theme.rule-strong; }
+            SpecRow { label: "ReQue address"; value: AppState.settings-address; }
+            SpecRow { label: "Version"; value: AppState.version; }
+            HorizontalLayout {
+                height: 48px;
+                spacing: 12px;
+                Text { text: "Start ReQue Print when Windows starts"; font-size: 14px; color: Theme.ink; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
+                VerticalLayout {
+                    alignment: center;
+                    Switch {
+                        label: "Start when Windows starts";
+                        checked <=> AppState.autostart;
+                        toggled(v) => { AppState.toggle-autostart(v); }
+                    }
                 }
             }
         }
     }
-    Card {
-        height: 118px;
+    Tile {
         VerticalLayout {
-            padding: 14px;
-            spacing: 8px;
-            Body { text: "Version " + AppState.version; font-weight: 600; }
-            Muted { text: AppState.update-text; }
+            padding: 16px;
+            spacing: 10px;
+            Stamp { text: "UPDATES"; }
+            if AppState.update-text != "": Body { text: AppState.update-text; }
             HorizontalLayout {
-                AppButton { text: AppState.update-busy ? "Checking..." : "Check for updates"; enabled: !AppState.update-busy; clicked => { AppState.check-updates(); } }
-                Rectangle { }
+                alignment: start;
+                Btn { text: AppState.update-busy ? "Checking..." : "Check for updates"; enabled: !AppState.update-busy; clicked => { AppState.check-updates(); } }
             }
         }
     }
     HorizontalLayout {
-        spacing: 6px;
-        Muted { text: "Made with"; vertical-alignment: center; }
-        AppButton { text: "Slint (slint.dev)"; clicked => { AppState.open-slint(); } }
-        Rectangle { }
+        spacing: 4px;
+        alignment: start;
+        Text { text: "Made with"; font-size: 13px; color: Theme.ink-2; vertical-alignment: center; }
+        Btn { text: "Slint (slint.dev)"; kind: 2; h: 36px; clicked => { AppState.open-slint(); } }
     }
     Rectangle { }
-    AppButton { text: "Sign out of this computer"; clicked => { AppState.sign-out(); } }
+    Btn { text: "Sign out of this computer"; clicked => { AppState.sign-out(); } }
 }
 
 component UnlockDialog inherits Rectangle {
-    background: #1A233099;
+    background: #00000080;
     TouchArea { }
-    Card {
-        width: min(parent.width - 48px, 400px);
-        height: 370px;
+    panel := Rectangle {
+        property <bool> shown;
+        init => { self.shown = true; }
+        width: min(root.width - 48px, 400px);
+        height: 380px;
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2 + (self.shown ? 0px : 8px);
+        opacity: self.shown ? 1 : 0;
+        animate y, opacity { duration: Theme.d-settle; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        background: Theme.paper;
+        border-radius: 12px;
         VerticalLayout {
             padding: 20px;
-            spacing: 10px;
-            Text { text: "Sign in to continue"; font-size: 18px; font-weight: 700; color: Theme.text; }
-            Muted { text: AppState.unlock-reason; }
+            spacing: 12px;
+            Stamp { text: "SIGN IN AGAIN"; }
+            Text { text: "Sign in to continue"; font-size: 20px; color: Theme.ink; }
+            Body { text: AppState.unlock-reason; }
             Field { label: "Email or phone"; text <=> AppState.identifier; enabled: !AppState.unlock-busy; }
-            pw := Field {
+            Field {
                 label: "Password";
                 input-type: InputType.password;
                 text <=> AppState.unlock-password;
@@ -472,13 +1025,14 @@ component UnlockDialog inherits Rectangle {
                 accepted => { AppState.unlock-submit(AppState.identifier, AppState.unlock-password); }
             }
             if AppState.unlock-error != "": ErrorText { text: AppState.unlock-error; }
+            Rectangle { }
             HorizontalLayout {
                 spacing: 8px;
                 Rectangle { }
-                AppButton { text: "Cancel"; clicked => { AppState.unlock-cancel(); } }
-                AppButton {
+                Btn { text: "Cancel"; clicked => { AppState.unlock-cancel(); } }
+                Btn {
                     text: AppState.unlock-busy ? "Checking..." : "Continue";
-                    primary: true;
+                    kind: 0;
                     enabled: !AppState.unlock-busy;
                     clicked => { AppState.unlock-submit(AppState.identifier, AppState.unlock-password); }
                 }
@@ -491,17 +1045,17 @@ export component MainWindow inherits Window {
     title: "ReQue Print";
     icon: @image-url("../assets/icon.png");
     preferred-width: 520px;
-    preferred-height: 640px;
+    preferred-height: 680px;
     min-width: 480px;
     min-height: 600px;
-    background: Theme.bg;
-    default-font-family: "Segoe UI";
+    background: Theme.paper;
+    default-font-family: Theme.sans;
     default-font-size: 14px;
 
-    if AppState.screen == 0: SignInScreen { }
-    if AppState.screen == 1: BranchScreen { }
-    if AppState.screen == 2: HomeScreen { }
-    if AppState.screen == 3: EditorScreen { }
-    if AppState.screen == 4: SettingsScreen { }
+    if AppState.screen == 0: Arrive { SignInScreen { } }
+    if AppState.screen == 1: Arrive { BranchScreen { } }
+    if AppState.screen == 2: Arrive { HomeScreen { } }
+    if AppState.screen == 3: Arrive { EditorScreen { } }
+    if AppState.screen == 4: Arrive { SettingsScreen { } }
     if AppState.unlock-open: UnlockDialog { }
 }
