@@ -63,11 +63,17 @@ impl RelayPrintJob {
 }
 
 /// A printer the server asks us to watch (`printer-health-request` payload).
-/// `macAddress` is not sent by the server yet; with it, health checks can heal a moved IP.
-#[derive(Debug, Clone, Deserialize)]
+/// The server sends every active station, so this is also the Home list when nobody is signed in.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WatchedPrinter {
     pub station_id: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub paper_width: Option<String>,
+    #[serde(default)]
+    pub is_default: bool,
     pub connection_type: ConnectionType,
     pub target_address: String,
     #[serde(default)]

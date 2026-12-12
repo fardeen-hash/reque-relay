@@ -52,11 +52,13 @@ pub struct RelayState {
     pub last_job: Option<JobSummary>,
     /// stationId -> latest reported state.
     pub printers: BTreeMap<String, PrinterState>,
+    /// Active stations from the latest `printer-health-request`; empty until the first one arrives.
+    pub stations: Vec<WatchedPrinter>,
 }
 
 impl RelayState {
     fn initial(status: RelayStatus) -> Self {
-        Self { status, last_job: None, printers: BTreeMap::new() }
+        Self { status, last_job: None, printers: BTreeMap::new(), stations: Vec::new() }
     }
 }
 
@@ -294,7 +296,9 @@ fn build(cfg: &RelayConfig, ctx: &Arc<Ctx>) -> ClientBuilder {
     b = b.on("printer-health-request", move |p, _| {
         let ctx = c.clone();
         async move {
-            *ctx.watched.lock().await = first_json(p).map(|v| parse_watched(&v)).unwrap_or_default();
+            let list = first_json(p).map(|v| parse_watched(&v)).unwrap_or_default();
+            ctx.state.send_modify(|st| st.stations = list.clone());
+            *ctx.watched.lock().await = list;
             tokio::spawn(async move { report_health(&ctx).await });
         }
         .boxed()
@@ -420,6 +424,7 @@ impl RelayHandle {
                 let _ = c.disconnect().await;
             }
             self.state.send_modify(|st| {
+                st.stations.clear();
                 if !st.status.is_final() {
                     st.status = RelayStatus::Stopped;
                 }
@@ -480,6 +485,18 @@ mod tests {
         let w = parse_watched(&json!([{"stationId":"a","connectionType":"network_ip","targetAddress":"10.0.0.5","port":9100,"macAddress":"aa:bb:cc:dd:ee:ff"}, 5]));
         assert_eq!(w.len(), 1);
         assert!(parse_jobs(&json!("nope")).is_empty());
+    }
+
+    #[test]
+    fn parses_station_fields_new_and_old() {
+        let w = parse_watched(&json!([
+            {"stationId":"s1","name":"Main Kitchen","paperWidth":"58mm","isDefault":true,"connectionType":"network_ip","targetAddress":"192.168.1.200","port":9100,"macAddress":"aa:bb:cc:dd:ee:ff"},
+            {"stationId":"s2","connectionType":"usb_driver","targetAddress":"EPSON"}
+        ]));
+        assert_eq!(w[0].name.as_deref(), Some("Main Kitchen"));
+        assert_eq!(w[0].paper_width.as_deref(), Some("58mm"));
+        assert!(w[0].is_default);
+        assert!(w[1].name.is_none() && w[1].paper_width.is_none() && !w[1].is_default);
     }
 
     #[test]

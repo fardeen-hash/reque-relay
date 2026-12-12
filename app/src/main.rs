@@ -82,27 +82,23 @@ async fn push_home(app: &Arc<App>) {
         return; // keep the sample data
     }
     let st = app.ctrl.relay().state();
-    let stations = app.ctrl.stations().await;
+    let unlocked = if app.ctrl.is_unlocked().await { Some(app.ctrl.stations().await) } else { None };
     let saved = app.ctrl.saved().await;
     let (relay_text, tone) = vm::relay_label(&st.status);
     let restart = vm::needs_setup_again(&st.status);
     let last = vm::last_ticket_text(st.last_job.as_ref(), now());
     let title = saved.map(|s| format!("{} on {}", s.branch_name, s.device_name)).unwrap_or_default();
-    let rows: Vec<(String, String, String, String, i32)> = stations
-        .iter()
-        .filter(|s| s.is_active)
-        .map(|s| {
-            let state = st.printers.get(&s.id).copied();
-            let (chip, tone) = vm::printer_chip(state);
-            (s.id.clone(), s.name.clone(), vm::station_address(s), chip.to_string(), tone as i32)
-        })
-        .collect();
+    let rows = vm::home_rows(unlocked.as_deref(), &st.stations, &st.printers);
+    use reque_print::core::relay::RelayStatus;
+    // Only while connecting: once online, an empty list means the branch has no printers yet, so keep "Show stations".
+    let waiting = unlocked.is_none() && matches!(st.status, RelayStatus::Connecting);
     let ready = rows.iter().filter(|r| r.4 == vm::Tone::Good as i32).count() as i32;
     app.set(move |g| {
         g.set_relay_text(ss(relay_text));
         g.set_ready_count(ready);
         g.set_relay_tone(tone as i32);
         g.set_relay_restart(restart);
+        g.set_stations_waiting(waiting);
         g.set_last_ticket(ss(last));
         g.set_branch_title(ss(title));
         let rows: Vec<StationRow> = rows.into_iter().map(|(id, name, address, chip, tone)| StationRow { id: ss(id), name: ss(name), address: ss(address), chip: ss(chip), tone }).collect();

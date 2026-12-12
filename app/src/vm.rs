@@ -1,7 +1,8 @@
 //! View-model mapping: turns core state into the plain text and tone the screens show. No UI types, so it is unit-tested.
 use crate::core::api::{Assignment, Station};
 use crate::core::relay::{JobSummary, RelayStatus};
-use crate::engine::model::PrinterState;
+use crate::engine::model::{ConnectionType, PrinterState, WatchedPrinter};
+use std::collections::BTreeMap;
 
 /// 0 neutral, 1 good, 2 warning, 3 bad: the .slint side maps these to colours.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,6 +70,52 @@ pub fn station_address(s: &Station) -> String {
         "bluetooth_serial" => format!("Bluetooth: {}", s.target_address),
         _ if s.target_address.trim().is_empty() => "No printer set".into(),
         _ => format!("{}:{}", s.target_address, s.port.filter(|p| *p != 0).unwrap_or(9100)),
+    }
+}
+
+/// A Home row: (id, name, address line, chip text, tone).
+pub type HomeRow = (String, String, String, String, i32);
+
+/// Home rows. Signed in: the server-fetched stations (active ones). Otherwise: what the relay was sent.
+/// A relay entry without a name (older server) shows its address as the name.
+pub fn home_rows(unlocked: Option<&[Station]>, watched: &[WatchedPrinter], printers: &BTreeMap<String, PrinterState>) -> Vec<HomeRow> {
+    let from_watched: Vec<Station>;
+    let stations = match unlocked {
+        Some(s) => s,
+        None => {
+            from_watched = watched.iter().map(watched_station).collect();
+            &from_watched
+        }
+    };
+    stations
+        .iter()
+        .filter(|s| s.is_active)
+        .map(|s| {
+            let (chip, tone) = printer_chip(printers.get(&s.id).copied());
+            let addr = station_address(s);
+            let name = if s.name.is_empty() { addr.clone() } else { s.name.clone() };
+            (s.id.clone(), name, addr, chip.to_string(), tone as i32)
+        })
+        .collect()
+}
+
+fn watched_station(w: &WatchedPrinter) -> Station {
+    let ct = match w.connection_type {
+        ConnectionType::NetworkIp => "network_ip",
+        ConnectionType::NetworkHostname => "network_hostname",
+        ConnectionType::UsbDriver => "usb_driver",
+        ConnectionType::BluetoothSerial => "bluetooth_serial",
+    };
+    Station {
+        id: w.station_id.clone(),
+        name: w.name.clone().unwrap_or_default(),
+        connection_type: ct.into(),
+        target_address: w.target_address.clone(),
+        port: w.port,
+        mac_address: w.mac_address.clone(),
+        paper_width: w.paper_width.clone().unwrap_or_else(|| "80mm".into()),
+        is_default: w.is_default,
+        is_active: true,
     }
 }
 
@@ -214,6 +261,28 @@ mod tests {
         assert_eq!(station_address(&station("usb_driver", "EPSON TM", None, None)), "Windows printer: EPSON TM");
         assert_eq!(station_address(&station("bluetooth_serial", "COM5", None, None)), "Bluetooth: COM5");
         assert_eq!(station_address(&station("network_ip", "", None, None)), "No printer set");
+    }
+
+    #[test]
+    fn home_rows_from_relay_list_without_sign_in() {
+        let w: Vec<WatchedPrinter> = serde_json::from_value(serde_json::json!([
+            {"stationId":"s1","name":"Main Kitchen","paperWidth":"80mm","isDefault":true,"connectionType":"network_ip","targetAddress":"192.168.1.200","port":9100,"macAddress":null},
+            {"stationId":"s2","connectionType":"bluetooth_serial","targetAddress":"COM5"}
+        ]))
+        .unwrap();
+        let mut printers = BTreeMap::new();
+        printers.insert("s1".to_string(), PrinterState::Ready);
+        let rows = home_rows(None, &w, &printers);
+        assert_eq!(rows[0], ("s1".into(), "Main Kitchen".into(), "192.168.1.200:9100".into(), "Ready".into(), Tone::Good as i32));
+        // old payload without a name: the address stands in
+        assert_eq!((rows[1].1.as_str(), rows[1].2.as_str(), rows[1].3.as_str()), ("Bluetooth: COM5", "Bluetooth: COM5", "Unknown"));
+        // signed in: the server list wins, inactive ones stay hidden
+        let mut off = station("network_ip", "10.0.0.9", None, None);
+        off.is_active = false;
+        let signed = [station("usb_driver", "EPSON", None, None), off];
+        let rows = home_rows(Some(&signed), &w, &printers);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].1, "Kitchen");
     }
 
     #[test]

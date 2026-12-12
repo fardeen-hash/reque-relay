@@ -31,7 +31,7 @@ Web app (staff/owner) ──tRPC / socket──► ReQue server ◄──socket.
 3. The app calls `station.issueRelayToken({ branchId, deviceName })` and receives `{ relayId, token }`. The login is then **dropped**; only the relay token is saved (encrypted). This relay token can only act as the printer relay for that branch.
 4. The app connects the socket and starts printing. On later starts it reconnects with the saved token; no sign-in.
 
-Changing a printer or sending a test print needs a fresh sign-in (the app asks for the password and holds it in memory for 15 idle minutes), because the server rejects relay tokens on `station.list`, `station.update` and `station.testPrint`. Because of this the Home screen's station list is the one cached at the last sign-in.
+Changing a printer or sending a test print needs a fresh sign-in (the app asks for the password and holds it in memory for 15 idle minutes), because the server rejects relay tokens on `station.list`, `station.update` and `station.testPrint`. Viewing needs no sign-in: the Home station list (name, address, state chip) comes from the latest `printer-health-request`, which lists every active station, so it is live after a restart. While someone is signed in, Home uses the list fetched from the server instead (it also knows inactive stations; those stay hidden). Only Printer (edit), Test print and refreshing from the server ask for the password. Until the first request arrives Home says it is waiting for the server.
 
 **One relay per branch: the newest wins.** If another computer signs in for the same branch, this one receives `relay-replaced`, shows "Replaced by another computer" and stops reconnecting. Signing out (Settings) emits `relay-sign-out`, which revokes the relay on the server.
 
@@ -45,7 +45,7 @@ Connection: `auth: { relayBranchId, token }`, default path `/socket.io`.
 | server → app | `print-kot-job` | array of jobs: `jobId, stationId, stationName, connectionType, targetAddress, port, macAddress, paperWidth, escposBase64, …` |
 | app → server | `print-job-ack` | `{ jobId, status: 'success' \| 'failed', error? }` |
 | app → server | `printer-status` | `{ statuses: [{ stationId, state }] }` after every job and every 60 s |
-| server → app | `printer-health-request` | printers to watch (with `macAddress`); sent on connect, on station changes and every minute |
+| server → app | `printer-health-request` | every active station: `stationId, name, paperWidth, isDefault, connectionType, targetAddress, port, macAddress`; the app health-checks them and shows them on Home; sent on connect, on station changes and every minute |
 | server → app | `scan-printers-request` | `{ branchId }` (web "Find printers") |
 | app → server | `scan-printers-response` | `{ branchId, printers: [{ ip, port, mac, responseTimeMs }] }` |
 | app → server | `printer-moved` | `{ stationId, ip }` after a healed IP |

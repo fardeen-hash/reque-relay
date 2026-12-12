@@ -24,6 +24,7 @@ export global AppState {
     in property <string> relay-text;
     in property <int> relay-tone;
     in property <bool> relay-restart;
+    in property <bool> stations-waiting;
     in property <string> last-ticket;
     in property <string> branch-title;
     in property <[StationRow]> stations;
@@ -892,8 +893,8 @@ component HomeScreen inherits VerticalLayout {
         VerticalLayout {
             padding: 16px;
             spacing: 10px;
-            Body { text: "Sign in again to see this branch's stations and change their printers."; }
-            HorizontalLayout {
+            Body { text: AppState.stations-waiting ? "Waiting for the server to send the stations..." : "No stations yet. Sign in to load this branch's stations and change their printers."; }
+            if !AppState.stations-waiting: HorizontalLayout {
                 alignment: start;
                 Btn { text: "Show stations"; clicked => { AppState.show-stations(); } }
             }
