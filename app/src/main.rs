@@ -287,7 +287,7 @@ async fn find_printers(app: Arc<App>) {
     });
     let found = app.ctrl.find_printers().await;
     let rows: Vec<String> = found.iter().map(|p| format!("{}   {}", p.ip, p.mac.as_deref().map(|m| format!("MAC {m}")).unwrap_or_else(|| "MAC unknown".into()))).collect();
-    let msg = if found.is_empty() { "No printers found. Check it is on and on the same network, or type its IP.".to_string() } else { format!("Found {}. Choose one:", found.len()) };
+    let msg = if found.is_empty() { "No printers found. Check it is on and on the same network, or type its IP.".to_string() } else { match found.len() { 1 => "1 printer found".to_string(), n => format!("{n} printers found") } };
     app.local().found = found;
     app.set(move |g| {
         g.set_found(ModelRc::new(VecModel::from(rows.into_iter().map(|text| FoundRow { text: ss(text) }).collect::<Vec<_>>())));
@@ -335,7 +335,7 @@ fn save_clicked(app: Arc<App>, kind: i32, ip: String, port: String, usb_index: i
 
 async fn save(app: Arc<App>, id: String, a: reque_print::core::api::Assignment) {
     if !app.ctrl.is_unlocked().await {
-        ask_password(&app, "Changing a printer needs a fresh sign-in.", Pending::Save(id, a));
+        ask_password(&app, "Changing a printer needs a fresh sign-in", Pending::Save(id, a));
         return;
     }
     app.set(|g| g.set_editor_busy(true));
@@ -351,7 +351,7 @@ async fn save(app: Arc<App>, id: String, a: reque_print::core::api::Assignment) 
         }
         Err(e) if e.kind == ErrorKind::NeedsSignIn => {
             app.set(|g| g.set_editor_busy(false));
-            ask_password(&app, "Changing a printer needs a fresh sign-in.", Pending::Save(id, a));
+            ask_password(&app, "Changing a printer needs a fresh sign-in", Pending::Save(id, a));
         }
         Err(e) => app.set(move |g| {
             g.set_editor_busy(false);
@@ -386,7 +386,7 @@ async fn check_updates(app: Arc<App>) {
         g.set_update_text(ss("Checking..."));
     });
     let text = match updater::check(updater::CURRENT_VERSION).await {
-        Ok(None) => "You have the latest version.".to_string(),
+        Ok(None) => "You have the latest version".to_string(),
         Ok(Some(u)) => match updater::download(&u).await {
             Ok(path) if updater::run_installer(&path, false).is_ok() => {
                 quit();
@@ -532,10 +532,10 @@ fn demo(ui: &MainWindow) {
     g.set_editor_title(ss("Printer for Kitchen"));
     g.set_ip(ss("192.168.1.50"));
     g.set_found(ModelRc::new(VecModel::from(vec![FoundRow { text: ss("192.168.1.50   MAC AA:BB:CC:DD:EE:FF") }])));
-    g.set_scan_note(ss("Found 1. Choose one:"));
+    g.set_scan_note(ss("1 printer found"));
     g.set_settings_address(ss("https://reque.cloud"));
     g.set_version(ss(updater::CURRENT_VERSION));
-    g.set_update_text(ss("You have the latest version."));
+    g.set_update_text(ss("You have the latest version"));
     g.set_screen(match which.as_str() {
         "branch" => SCREEN_BRANCH,
         "editor" => SCREEN_EDITOR,
@@ -549,7 +549,7 @@ fn demo(ui: &MainWindow) {
         _ => {}
     }
     if which == "unlock" {
-        g.set_unlock_reason(ss("Changing a printer needs a fresh sign-in."));
+        g.set_unlock_reason(ss("Changing a printer needs a fresh sign-in"));
         g.set_unlock_open(true);
     }
 }

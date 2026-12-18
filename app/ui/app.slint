@@ -84,6 +84,7 @@ global Theme {
     out property <color> tile: dark ? #1B1B1B : #E8E8E7;
     out property <color> sunk: dark ? #080808 : #DCDCDA;
     out property <color> tile-active: dark ? #262626 : #FFFFFF;
+    out property <color> field: dark ? #262626 : #DCDCDA; // dark: a raised step, or the well vanishes into the page
     out property <color> night: dark ? #E8E8E7 : #141414;
     out property <color> night-ink: dark ? #111111 : #F2F2F2;
     out property <color> night-ink-3: dark ? #555555 : #9A9A9A;
@@ -232,7 +233,7 @@ component ErrorText inherits Text {
 component Tile inherits Rectangle {
     in property <bool> active;
     background: self.active ? Theme.tile-active : Theme.tile;
-    border-radius: 8px;
+    border-radius: 12px;
     animate background { duration: Theme.d-fade; }
 }
 
@@ -243,7 +244,7 @@ component SectionHead inherits VerticalLayout {
     vertical-stretch: 0;
     spacing: 8px;
     HorizontalLayout {
-        spacing: 10px;
+        spacing: 12px;
         Rectangle {
             width: 14px;
             Rectangle { width: 14px; height: 2px; background: Theme.accent; }
@@ -276,10 +277,9 @@ component StatusChip inherits Rectangle {
             Rectangle { width: 6px; height: 6px; border-radius: 3px; background: Theme.state(root.tone, root.on-night); }
         }
         Text {
-            text: root.text.to-uppercase();
+            text: root.text;
             font-family: Theme.mono;
-            font-size: 11px;
-            letter-spacing: 0.4px;
+            font-size: 12px;
             vertical-alignment: center;
             color: root.on-night ? Theme.night-ink : Theme.ink;
         }
@@ -296,7 +296,7 @@ component Field inherits VerticalLayout {
     in-out property <string> text <=> ti.text;
     callback accepted(string);
     forward-focus: ti;
-    spacing: 6px;
+    spacing: 8px;
     vertical-stretch: 0;
     alignment: start;
     Text { text: root.label; font-size: 13px; color: Theme.ink-2; vertical-stretch: 0; }
@@ -304,7 +304,7 @@ component Field inherits VerticalLayout {
         height: 40px;
         vertical-stretch: 0;
         border-radius: 10px;
-        background: Theme.sunk;
+        background: Theme.field;
         border-width: ti.has-focus ? 1px : 0px;
         border-color: Theme.ink;
         ContextMenuArea {
@@ -370,7 +370,7 @@ component SegOption inherits Rectangle {
             return reject;
         }
     }
-    FocusRing { show: fs.has-focus && root.kb-focus; radius: 16px; width: root.width + 6px; height: root.height + 6px; }
+    FocusRing { show: fs.has-focus && root.kb-focus; radius: 7px; width: root.width + 6px; height: root.height + 6px; }
 }
 
 component Segmented inherits Rectangle {
@@ -380,14 +380,14 @@ component Segmented inherits Rectangle {
     callback picked(int);
     width: self.options.length * self.seg-w + 6px;
     height: 38px;
-    border-radius: 19px;
+    border-radius: 10px; // a control, not a pill: the tile around it is 12
     background: Theme.sunk;
     Rectangle {
         x: 3px + root.current * root.seg-w;
         y: 3px;
         width: root.seg-w;
         height: 32px;
-        border-radius: 16px;
+        border-radius: 7px; // 10 - the 3px inset
         background: Theme.tile-active;
         border-width: 1px;
         border-color: Theme.rule;
@@ -429,7 +429,7 @@ component Switch inherits Rectangle {
         width: 16px;
         height: 16px;
         border-radius: 8px;
-        background: root.checked ? Theme.on-accent : Theme.ink;
+        background: root.checked ? Theme.on-accent : Theme.ink-3;
         animate x { duration: Theme.d-toggle; easing: cubic-bezier(0.34, 1.3, 0.64, 1); }
     }
     TouchArea { mouse-cursor: pointer; clicked => { fs.focus(); root.flip(); } }
@@ -458,7 +458,7 @@ component OptionRow inherits Rectangle {
     accessible-description: root.selected ? "selected" : "";
     accessible-action-default => { root.clicked(); }
     forward-focus: fs;
-    background: ta.has-hover ? Theme.tile-active : transparent;
+    background: ta.has-hover ? Theme.tile-active : root.selected ? Theme.tile : transparent;
     animate background { duration: Theme.d-fade; }
     Rectangle { y: 0; height: 1px; background: Theme.rule; }
     HorizontalLayout {
@@ -563,21 +563,11 @@ component PrinterObject inherits Rectangle {
     height: 80px;
     Rectangle {
         x: (parent.width - self.width) / 2;
-        y: parent.height - 12px;
-        width: root.lifted ? 74px : 70px;
-        height: 9px;
-        border-radius: 4.5px;
-        background: root.lifted ? #00000014 : #0000001A;
-        animate width, background { duration: Theme.d-hover; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-    }
-    Rectangle {
-        x: (parent.width - self.width) / 2;
-        y: parent.height - 10px;
-        width: 52px;
-        height: 5px;
-        border-radius: 2.5px;
-        background: root.lifted ? #0000001F : #00000029;
-        animate background { duration: Theme.d-hover; }
+        y: parent.height - 17px;
+        width: root.lifted ? 92px : 86px;
+        height: 14px;
+        background: @radial-gradient(circle, (root.lifted ? #00000024 : #00000033) 0%, #00000000 70%);
+        animate width { duration: Theme.d-hover; easing: cubic-bezier(0.22, 1, 0.36, 1); }
     }
     Rectangle {
         x: 10px;
@@ -623,23 +613,19 @@ component ThemeToggle inherits Rectangle {
         border-radius: self.height / 2;
         background: ta.has-hover ? Theme.tile-active : Theme.tile;
         animate background { duration: Theme.d-fade; }
-        // moon: a disc with a paper-coloured disc biting into it
-        if !root.dark: Rectangle {
-            width: 16px;
-            height: 16px;
-            border-radius: 8px;
-            background: Theme.ink;
-            clip: true;
-            Rectangle { x: 6px; y: -4px; width: 16px; height: 16px; border-radius: 8px; background: face.background; }
-        }
-        // sun: a small disc in a thin ring
-        if root.dark: Rectangle {
+        // Lucide "moon" / "sun" (ISC licence), drawn at 18px with a 1.5px stroke
+        Path {
             width: 18px;
             height: 18px;
-            border-radius: 9px;
-            border-width: 1.5px;
-            border-color: Theme.ink;
-            Rectangle { width: 8px; height: 8px; border-radius: 4px; background: Theme.ink; }
+            viewbox-width: 24;
+            viewbox-height: 24;
+            commands: root.dark
+                ? "M16 12a4 4 0 1 1-8 0a4 4 0 1 1 8 0Z M12 2v2 M12 20v2 M4.93 4.93l1.41 1.41 M17.66 17.66l1.41 1.41 M2 12h2 M20 12h2 M6.34 17.66l-1.41 1.41 M19.07 4.93l-1.41 1.41"
+                : "M12 3a6 6 0 0 0 9 9a9 9 0 1 1-9-9Z";
+            fill: transparent;
+            stroke: Theme.ink;
+            stroke-width: 1.5px;
+            stroke-line-cap: round;
         }
     }
     ta := TouchArea { mouse-cursor: pointer; clicked => { fs.focus(); root.flip(); } }
@@ -691,17 +677,17 @@ component SignInScreen inherits VerticalLayout {
     Tile {
         height: 132px;
         PrinterObject { y: 30px; }
-        Stamp { x: 16px; y: 14px; text: "REQUE PRINT"; }
-        Stamp { x: parent.width - self.width - 16px; y: 14px; text: "V" + AppState.version; }
-        Stamp { x: 16px; y: parent.height - self.height - 14px; text: "ESC/POS"; }
-        Stamp { x: parent.width - self.width - 16px; y: parent.height - self.height - 14px; text: "80MM · 58MM"; }
+        Stamp { x: 16px; y: 16px; text: "REQUE PRINT"; }
+        Stamp { x: parent.width - self.width - 16px; y: 16px; text: "V" + AppState.version; }
+        Stamp { x: 16px; y: parent.height - self.height - 16px; text: "ESC/POS"; }
+        Stamp { x: parent.width - self.width - 16px; y: parent.height - self.height - 16px; text: "80MM · 58MM"; }
     }
     VerticalLayout {
         padding-left: 4px;
         padding-right: 4px;
         spacing: 12px;
-        Title { text: "Sign in to ReQue Print"; }
-        Body { text: "Use the owner or manager account for your restaurant. Your password is not saved."; }
+        Title { text: "Sign in"; } // the plate above already names the app
+        Body { text: "Use the owner or manager account for your restaurant.\nYour password is not saved."; }
         Field { label: "ReQue address"; placeholder: "reque.cloud"; mono: true; text <=> AppState.address; enabled: !AppState.busy; }
         Field { label: "Email or phone"; text <=> AppState.identifier; enabled: !AppState.busy; }
         Field {
@@ -727,7 +713,7 @@ component BranchScreen inherits VerticalLayout {
     spacing: 12px;
     Title { text: "Which branch prints here?"; }
     Body { text: "Kitchen tickets for this branch will print on the printers next to this computer."; }
-    SectionHead { title: "Branch"; stamp: "[" + Theme.pad(AppState.branches.length) + "]"; }
+    Stamp { text: "BRANCHES  [" + Theme.pad(AppState.branches.length) + "]"; height: 28px; vertical-alignment: bottom; }
     OptionList {
         options: AppState.branches;
         current <=> AppState.branch-index;
@@ -754,12 +740,12 @@ component StationTile inherits Rectangle {
     y: self.base-y + (self.shown ? 0px : 8px);
     opacity: self.shown ? 1 : 0;
     animate y, opacity { duration: Theme.d-settle; delay: min(self.index, 8) * Theme.stagger; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-    border-radius: 8px;
+    border-radius: 12px;
     background: hover.has-hover ? Theme.tile-active : Theme.tile;
     animate background { duration: Theme.d-fade; }
     hover := TouchArea {
-        Stamp { x: 16px; y: 14px; text: Theme.pad(root.index + 1); }
-        StatusChip { x: parent.width - self.width - 12px; y: 10px; text: root.data.chip; tone: root.data.tone; }
+        Stamp { x: 16px; y: 16px; height: 24px; text: Theme.pad(root.index + 1); }
+        StatusChip { x: parent.width - self.width - 16px; y: 16px; text: root.data.chip; tone: root.data.tone; }
         PrinterObject { x: (parent.width - self.width) / 2; y: 40px; tone: root.data.tone; lifted: hover.has-hover; }
         Text {
             x: 16px;
@@ -773,7 +759,7 @@ component StationTile inherits Rectangle {
         }
         Text {
             x: 16px;
-            y: 150px;
+            y: 148px;
             width: parent.width - 32px;
             text: root.data.address;
             font-family: Theme.mono;
@@ -782,9 +768,9 @@ component StationTile inherits Rectangle {
             overflow: elide;
         }
         HorizontalLayout {
-            x: 12px;
-            y: parent.height - 48px;
-            width: parent.width - 24px;
+            x: 16px;
+            y: parent.height - 52px;
+            width: parent.width - 32px;
             height: 36px;
             spacing: 8px;
             Btn { text: "Printer"; h: 36px; horizontal-stretch: 1; clicked => { AppState.edit-station(root.data.id); } }
@@ -797,11 +783,11 @@ component StationTile inherits Rectangle {
 component RelayTile inherits Rectangle {
     property <int> total: AppState.stations.length;
     property <length> size: 80px;
-    border-radius: 8px;
+    border-radius: 12px;
     background: Theme.night;
     height: AppState.relay-restart ? 236px : 188px;
-    Stamp { x: 20px; y: 16px; text: "RELAY"; color: Theme.night-ink-3; }
-    StatusChip { x: parent.width - self.width - 16px; y: 12px; text: AppState.relay-text; tone: AppState.relay-tone; on-night: true; }
+    Stamp { x: 20px; y: 16px; height: 24px; text: "RELAY"; color: Theme.night-ink-3; }
+    StatusChip { x: parent.width - self.width - 20px; y: 16px; text: AppState.relay-text; tone: AppState.relay-tone; on-night: true; }
     hero := HorizontalLayout {
         alignment: start;
         x: 16px;
@@ -827,11 +813,12 @@ component RelayTile inherits Rectangle {
             color: Theme.night-ink-3;
             vertical-alignment: bottom;
         }
+        Rectangle { width: 12px; }
         Stamp {
-            text: "  PRINTERS READY";
+            text: "PRINTERS READY";
             color: Theme.night-ink-3;
             vertical-alignment: bottom;
-            height: root.size * 1.2 - 16px;
+            height: root.size * 1.2 - 9px; // bottom on the "/4" baseline
         }
     }
     Text {
@@ -866,16 +853,8 @@ component HomeScreen inherits VerticalLayout {
             alignment: center;
             spacing: 2px;
             horizontal-stretch: 1;
-            HorizontalLayout {
-                alignment: start;
-                spacing: 6px;
-                Text { text: "ReQue Print"; font-size: 18px; font-weight: 500; color: Theme.ink; letter-spacing: -0.3px; }
-                Rectangle {
-                    width: 7px;
-                    Rectangle { width: 7px; height: 7px; border-radius: 3.5px; background: Theme.accent; }
-                }
-            }
-            Stamp { text: AppState.branch-title.to-uppercase(); }
+            Text { text: "ReQue Print"; font-size: 18px; font-weight: 500; color: Theme.ink; }
+            Text { text: AppState.branch-title; font-size: 13px; color: Theme.ink-2; overflow: elide; }
         }
         Btn { text: "Settings"; h: 36px; clicked => { AppState.open-settings(); } }
     }
@@ -892,7 +871,7 @@ component HomeScreen inherits VerticalLayout {
         height: 110px;
         VerticalLayout {
             padding: 16px;
-            spacing: 10px;
+            spacing: 12px;
             Body { text: AppState.stations-waiting ? "Waiting for the server to send the stations..." : "No stations yet. Sign in to load this branch's stations and change their printers."; }
             if !AppState.stations-waiting: HorizontalLayout {
                 alignment: start;
@@ -903,8 +882,10 @@ component HomeScreen inherits VerticalLayout {
     if AppState.stations.length > 0: ScrollView {
         vertical-stretch: 1;
         property <int> cols: self.visible-width > 700px ? 3 : 2;
-        property <length> tile-w: (self.visible-width - (self.cols - 1) * 8px) / self.cols;
         property <length> tile-h: 228px;
+        // the scrollbar draws over the content: leave it a lane when the grid scrolls
+        property <length> lane: self.content-height > self.visible-height ? 12px : 0px;
+        property <length> tile-w: (self.visible-width - self.lane - (self.cols - 1) * 8px) / self.cols;
         content-width: self.visible-width;
         content-height: ceil(AppState.stations.length / self.cols) * (self.tile-h + 8px);
         for row[i] in AppState.stations: StationTile {
@@ -921,8 +902,9 @@ component HomeScreen inherits VerticalLayout {
 
 component EditorScreen inherits VerticalLayout {
     padding: 16px;
+    padding-right: 4px; // + the content's 12px scrollbar lane = 16px, like the other screens
     spacing: 12px;
-    Header { title: AppState.editor-title; }
+    Header { title: AppState.editor-title; padding-right: 12px; }
     ScrollView {
         VerticalLayout {
             spacing: 8px;
@@ -943,9 +925,9 @@ component EditorScreen inherits VerticalLayout {
                         }
                     }
                     if AppState.kind == 0: VerticalLayout {
-                        spacing: 10px;
+                        spacing: 12px;
                         HorizontalLayout {
-                            spacing: 10px;
+                            spacing: 12px;
                             Btn { text: AppState.scanning ? "Searching..." : "Find printers"; enabled: !AppState.scanning; clicked => { AppState.find-printers(); } }
                             Body { text: AppState.scan-note; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; }
                         }
@@ -953,7 +935,7 @@ component EditorScreen inherits VerticalLayout {
                             for f[i] in AppState.found: OptionRow { num: Theme.pad(i + 1); text: f.text; mono: true; clicked => { AppState.pick-found(i); } }
                         }
                         HorizontalLayout {
-                            spacing: 10px;
+                            spacing: 12px;
                             Field { label: "Printer IP address"; placeholder: "192.168.1.50"; mono: true; text <=> AppState.ip; horizontal-stretch: 3; }
                             Field { label: "Port"; mono: true; text <=> AppState.port; horizontal-stretch: 1; }
                         }
@@ -1052,7 +1034,7 @@ component SettingsScreen inherits VerticalLayout {
     Tile {
         VerticalLayout {
             padding: 16px;
-            spacing: 10px;
+            spacing: 12px;
             Stamp { text: "UPDATES"; }
             if AppState.update-text != "": Body { text: AppState.update-text; }
             HorizontalLayout {
@@ -1061,14 +1043,15 @@ component SettingsScreen inherits VerticalLayout {
             }
         }
     }
+    Rectangle { height: 4px; }
     HorizontalLayout {
-        spacing: 4px;
+        spacing: -6px; // the quiet button's own padding is the gap
         alignment: start;
         Text { text: "Made with"; font-size: 13px; color: Theme.ink-2; vertical-alignment: center; }
         Btn { text: "Slint (slint.dev)"; kind: 2; h: 36px; clicked => { AppState.open-slint(); } }
     }
-    Rectangle { }
     Btn { text: "Sign out of this computer"; clicked => { AppState.sign-out(); } }
+    Rectangle { }
 }
 
 component UnlockDialog inherits Rectangle {
@@ -1078,18 +1061,17 @@ component UnlockDialog inherits Rectangle {
         property <bool> shown;
         init => { self.shown = true; }
         width: min(root.width - 48px, 400px);
-        height: 380px;
+        height: dlg.preferred-height;
         x: (root.width - self.width) / 2;
         y: (root.height - self.height) / 2 + (self.shown ? 0px : 8px);
         opacity: self.shown ? 1 : 0;
         animate y, opacity { duration: Theme.d-settle; easing: cubic-bezier(0.22, 1, 0.36, 1); }
         background: Theme.paper;
-        border-radius: 12px;
-        VerticalLayout {
+        border-radius: 16px;
+        dlg := VerticalLayout {
             padding: 20px;
             spacing: 12px;
-            Stamp { text: "SIGN IN AGAIN"; }
-            Text { text: "Sign in to continue"; font-size: 20px; color: Theme.ink; }
+            Text { text: "Sign in again"; font-size: 20px; color: Theme.ink; }
             Body { text: AppState.unlock-reason; }
             Field { label: "Email or phone"; text <=> AppState.identifier; enabled: !AppState.unlock-busy; }
             Field {
@@ -1100,7 +1082,7 @@ component UnlockDialog inherits Rectangle {
                 accepted => { AppState.unlock-submit(AppState.identifier, AppState.unlock-password); }
             }
             if AppState.unlock-error != "": ErrorText { text: AppState.unlock-error; }
-            Rectangle { }
+            Rectangle { height: 8px; }
             HorizontalLayout {
                 spacing: 8px;
                 Rectangle { }
